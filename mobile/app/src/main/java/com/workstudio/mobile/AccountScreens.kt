@@ -33,7 +33,10 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private const val PAGE_SIZE = 25
+/** FR-HIS-01: default page size 20. */
+private const val PAGE_SIZE = 20
+/** Per-status cap when several statuses are merged on the client (API maximum pageSize). */
+private const val MERGE_LIMIT = 100
 
 // ====================== My bookings: calendar + history ======================
 
@@ -272,22 +275,42 @@ private fun BookingHistory(
     onError: (Exception) -> Unit, onOpen: (Booking) -> Unit, onPay: (Booking) -> Unit
 ) {
     var page by rememberSaveable { mutableIntStateOf(1) }
+    var viewName by rememberSaveable { mutableStateOf(HistoryView.ALL.name) }
     var statusName by rememberSaveable { mutableStateOf(HistoryStatus.ALL.name) }
     var periodName by rememberSaveable { mutableStateOf(HistoryPeriod.ALL.name) }
     var search by rememberSaveable { mutableStateOf("") }
     var data by remember { mutableStateOf<BookingPage?>(null) }
+    var truncated by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf("") }
     var retry by remember { mutableIntStateOf(0) }
+    val view = HistoryView.valueOf(viewName)
     val status = HistoryStatus.valueOf(statusName)
     val period = HistoryPeriod.valueOf(periodName)
 
     // Re-read every 15 s: payment callbacks and hold expiry change status on the server.
-    LaunchedEffect(page, reloadKey, status, period, retry) {
+    LaunchedEffect(page, reloadKey, view, status, period, retry) {
         data = null
         loadError = ""
         val (from, to) = period.range(todayInFacility())
         while (true) {
-            try { data = WorkApi.history(token, page, PAGE_SIZE, status.apiValue, from?.toString(), to?.toString()) }
+            try {
+                when (val plan = historyPlan(view, status)) {
+                    is HistoryPlan.Server -> {
+                        data = WorkApi.history(token, page, PAGE_SIZE, plan.apiStatus, from?.toString(), to?.toString())
+                        truncated = false
+                    }
+                    // Several statuses (or Cancelled vs Expired): the API filters by one status, so the
+                    // newest MERGE_LIMIT bookings of each are merged and paginated here.
+                    is HistoryPlan.Merge -> {
+                        val pages = plan.apiStatuses.map {
+                            WorkApi.history(token, 1, MERGE_LIMIT, it, from?.toString(), to?.toString())
+                        }
+                        val merged = mergeHistory(pages.map { it.bookings }, plan.accepted)
+                        truncated = pages.any { it.total > MERGE_LIMIT }
+                        data = BookingPage(merged.drop((page - 1) * PAGE_SIZE).take(PAGE_SIZE), merged.size, page, PAGE_SIZE)
+                    }
+                }
+            }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (e.isUnauthenticated) onError(e) else loadError = e.userMessage()
@@ -304,11 +327,15 @@ private fun BookingHistory(
     ) {
         item {
             HistoryFilters(
-                status = status, period = period, search = search,
+                view = view, status = status, period = period, search = search,
+                onView = { viewName = it.name; statusName = HistoryStatus.ALL.name; page = 1 },
                 onStatus = { statusName = it.name; page = 1 }, onPeriod = { periodName = it.name; page = 1 },
                 onSearch = { search = it }
             )
-            data?.let { Text("$total booking(s) found", fontSize = 11.sp, color = WorkColors.Muted, modifier = Modifier.padding(top = 6.dp)) }
+            data?.let {
+                Text((if (search.isBlank()) "$total booking(s) found" else "${bookings.size} of $total match \"${search.trim()}\" on this page") + if (truncated) " · showing the latest $MERGE_LIMIT per status" else "",
+                    fontSize = 11.sp, color = WorkColors.Muted, modifier = Modifier.padding(top = 6.dp))
+            }
         }
         if (loadError.isNotBlank()) item {
             Text(loadError, color = WorkColors.Red, fontSize = 12.sp)
@@ -316,7 +343,7 @@ private fun BookingHistory(
         }
         if (data == null && loadError.isBlank()) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = WorkColors.Blue) }
         if (data != null && bookings.isEmpty()) item {
-            EmptyState(if (status == HistoryStatus.ALL && period == HistoryPeriod.ALL && search.isBlank())
+            EmptyState(if (view == HistoryView.ALL && status == HistoryStatus.ALL && period == HistoryPeriod.ALL && search.isBlank())
                 "You have no bookings yet." else "No bookings match the filters.")
         }
         items(bookings, key = { it.id }) { booking ->
@@ -413,16 +440,22 @@ private fun InfoRow(label: String, value: String) {
 
 @Composable
 private fun HistoryFilters(
-    status: HistoryStatus, period: HistoryPeriod, search: String,
-    onStatus: (HistoryStatus) -> Unit, onPeriod: (HistoryPeriod) -> Unit, onSearch: (String) -> Unit
+    view: HistoryView, status: HistoryStatus, period: HistoryPeriod, search: String,
+    onView: (HistoryView) -> Unit, onStatus: (HistoryStatus) -> Unit, onPeriod: (HistoryPeriod) -> Unit,
+    onSearch: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedTextField(
             value = search, onValueChange = onSearch, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Search by workspace, tariff or ID", fontSize = 12.sp) },
+            placeholder = { Text("Search by workspace or booking ID", fontSize = 12.sp) },
             textStyle = TextStyle(fontSize = 13.sp)
         )
-        FilterRow(HistoryStatus.entries, status, { it.label }, onStatus)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            HistoryView.entries.forEach { option ->
+                ModeChip(option.label, option == view, Modifier.weight(1f)) { onView(option) }
+            }
+        }
+        FilterRow(listOf(HistoryStatus.ALL) + view.statuses, status, { it.label }, onStatus)
         FilterRow(HistoryPeriod.entries, period, { it.label }, onPeriod)
     }
 }

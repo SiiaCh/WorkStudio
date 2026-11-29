@@ -135,18 +135,56 @@ internal fun periodTitle(view: CalendarView, anchor: LocalDate): String {
 
 // ---------- booking history filters (FR-HIS, UC5) ----------
 
-internal enum class HistoryStatus(val label: String, val apiValue: String?) {
-    ALL("All", null), PENDING("Awaiting payment", "PENDING_PAYMENT"), CONFIRMED("Confirmed", "CONFIRMED"),
-    COMPLETED("Completed", "COMPLETED"), CANCELLED("Cancelled", "CANCELLED")
+/**
+ * Individual status filter. The backend has no separate EXPIRED status: an unpaid hold becomes
+ * CANCELLED with cancellationReason PAYMENT_TIMEOUT, so Cancelled / Expired are split on the client.
+ */
+internal enum class HistoryStatus(val label: String, val apiValue: String?, val accepts: (Booking) -> Boolean) {
+    ALL("All statuses", null, { true }),
+    PENDING("Awaiting payment", "PENDING_PAYMENT", { it.status == "PENDING_PAYMENT" }),
+    CONFIRMED("Confirmed", "CONFIRMED", { it.status == "CONFIRMED" }),
+    COMPLETED("Completed", "COMPLETED", { it.status == "COMPLETED" }),
+    CANCELLED("Cancelled", "CANCELLED", { it.status == "CANCELLED" && it.cancellationReason != "PAYMENT_TIMEOUT" }),
+    EXPIRED("Expired", "CANCELLED", { it.status == "CANCELLED" && it.cancellationReason == "PAYMENT_TIMEOUT" });
+
+    /** The server filter alone is exact (no client-side split needed). */
+    val serverExact: Boolean get() = this != CANCELLED && this != EXPIRED
 }
 
-internal enum class HistoryPeriod(val label: String) {
-    ALL("All time"), UPCOMING("Upcoming"), LAST_30("Last 30 days"), LAST_90("Last 3 months");
+/** Lifecycle view of FR-HIS-01: All, Upcoming/Current, History/Past. */
+internal enum class HistoryView(val label: String, val statuses: List<HistoryStatus>) {
+    ALL("All", listOf(HistoryStatus.PENDING, HistoryStatus.CONFIRMED, HistoryStatus.COMPLETED, HistoryStatus.CANCELLED, HistoryStatus.EXPIRED)),
+    UPCOMING("Upcoming / current", listOf(HistoryStatus.PENDING, HistoryStatus.CONFIRMED)),
+    PAST("Past", listOf(HistoryStatus.COMPLETED, HistoryStatus.CANCELLED, HistoryStatus.EXPIRED))
+}
 
-    /** Inclusive fromDate / toDate sent to the server (null = open end). */
+/** How to load the list: one server-paginated request, or several status requests merged on the client. */
+internal sealed interface HistoryPlan {
+    data class Server(val apiStatus: String?) : HistoryPlan
+    data class Merge(val apiStatuses: List<String>, val accepted: List<HistoryStatus>) : HistoryPlan
+}
+
+internal fun historyPlan(view: HistoryView, status: HistoryStatus): HistoryPlan {
+    val wanted = if (status == HistoryStatus.ALL) view.statuses else listOf(status)
+    return when {
+        status == HistoryStatus.ALL && view == HistoryView.ALL -> HistoryPlan.Server(null)
+        wanted.size == 1 && wanted[0].serverExact -> HistoryPlan.Server(wanted[0].apiValue)
+        else -> HistoryPlan.Merge(wanted.mapNotNull { it.apiValue }.distinct(), wanted)
+    }
+}
+
+/** Merged lists: keep accepted statuses, newest start first (as the server sorts). */
+internal fun mergeHistory(lists: List<List<Booking>>, accepted: List<HistoryStatus>): List<Booking> =
+    lists.flatten().distinctBy { it.id }.filter { b -> accepted.any { it.accepts(b) } }
+        .sortedWith(compareByDescending<Booking> { it.date }.thenByDescending { it.startTime })
+
+internal enum class HistoryPeriod(val label: String) {
+    ALL("Any date"), NEXT_30("Next 30 days"), LAST_30("Last 30 days"), LAST_90("Last 3 months");
+
+    /** Inclusive fromDate / toDate (booking date) sent to the server (null = open end). */
     fun range(today: LocalDate): Pair<LocalDate?, LocalDate?> = when (this) {
         ALL -> null to null
-        UPCOMING -> today to null
+        NEXT_30 -> today to today.plusDays(30)
         LAST_30 -> today.minusDays(30) to today
         LAST_90 -> today.minusMonths(3) to today
     }

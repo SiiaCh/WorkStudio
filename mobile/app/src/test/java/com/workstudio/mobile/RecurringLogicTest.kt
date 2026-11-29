@@ -64,12 +64,39 @@ class RecurringLogicTest {
 
     @Test
     fun historyPeriodsAndSearch() {
-        assertEquals(today to null, HistoryPeriod.UPCOMING.range(today))
+        assertEquals(today to LocalDate.of(2026, 12, 29), HistoryPeriod.NEXT_30.range(today))
         assertEquals(LocalDate.of(2026, 10, 30) to today, HistoryPeriod.LAST_30.range(today))
         val booking = Booking("id", "Desk A1", "Standard", "2026-12-01", "10:00", "11:00", "CONFIRMED", null,
             "100.00", "UAH", "SUCCEEDED", null, true, "LIQPAY_TEST", reference = "abc-123")
         assertTrue(booking.matches("desk a"))
         assertTrue(booking.matches("ABC"))
         assertTrue(!booking.matches("Meeting"))
+    }
+
+    private fun booking(id: String, date: String, status: String, reason: String? = null) =
+        Booking(id, "Desk", "Standard", date, "10:00", "11:00", status, reason, "100.00", "UAH", null, null, false, null)
+
+    @Test
+    fun historyViewsFollowFrHis01() {
+        // All + all statuses: one server-paginated request.
+        assertEquals(HistoryPlan.Server(null), historyPlan(HistoryView.ALL, HistoryStatus.ALL))
+        assertEquals(HistoryPlan.Server("CONFIRMED"), historyPlan(HistoryView.UPCOMING, HistoryStatus.CONFIRMED))
+        // Upcoming/current = Pending Payment + Confirmed.
+        assertEquals(listOf("PENDING_PAYMENT", "CONFIRMED"),
+            (historyPlan(HistoryView.UPCOMING, HistoryStatus.ALL) as HistoryPlan.Merge).apiStatuses)
+        // Past = Completed + Cancelled + Expired (Expired is CANCELLED/PAYMENT_TIMEOUT on the backend).
+        assertEquals(listOf("COMPLETED", "CANCELLED"),
+            (historyPlan(HistoryView.PAST, HistoryStatus.ALL) as HistoryPlan.Merge).apiStatuses)
+    }
+
+    @Test
+    fun expiredIsSplitFromCancelledAndMergeIsNewestFirst() {
+        val expired = booking("e", "2026-11-20", "CANCELLED", "PAYMENT_TIMEOUT")
+        val cancelled = booking("c", "2026-11-25", "CANCELLED", "ADMINISTRATOR")
+        val completed = booking("d", "2026-11-10", "COMPLETED")
+        val expiredOnly = historyPlan(HistoryView.PAST, HistoryStatus.EXPIRED) as HistoryPlan.Merge
+        assertEquals(listOf(expired), mergeHistory(listOf(listOf(expired, cancelled)), expiredOnly.accepted))
+        val past = historyPlan(HistoryView.PAST, HistoryStatus.ALL) as HistoryPlan.Merge
+        assertEquals(listOf("c", "e", "d"), mergeHistory(listOf(listOf(completed), listOf(expired, cancelled)), past.accepted).map { it.id })
     }
 }

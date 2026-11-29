@@ -38,5 +38,5 @@
 
 ## Автоматизовані тести MOB
 
-`mobile/app/src/test` — 25 юніт-тестів, усі зелені (`gradlew :app:testDebugUnitTest`, 29.11.2026):
-`BookingValidationTest` (5), `FormattersTest` (7), `CalendarPeriodTest` (5), `RecurringLogicTest` (7, додано 29.11), `ExampleUnitTest` (1).
+`mobile/app/src/test` — 27 юніт-тестів, усі зелені (`gradlew :app:testDebugUnitTest`, 29.11.2026):
+`BookingValidationTest` (5), `FormattersTest` (7), `CalendarPeriodTest` (5), `RecurringLogicTest` (9, додано 29.11), `ExampleUnitTest` (1).
