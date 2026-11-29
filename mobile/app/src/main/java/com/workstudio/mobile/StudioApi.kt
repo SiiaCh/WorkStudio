@@ -92,6 +92,12 @@ internal fun Throwable.userMessage(): String = when (this) {
         "IDEMPOTENCY_KEY_REUSED" -> "Please try the payment again."
         "BOOKING_CHANGED" -> "The booking has changed. Refresh and try again."
         "RESOURCE_BUSY" -> "The server is busy. Try again in a few seconds."
+        "RECURRING_CONFLICT" -> "Some dates were taken meanwhile. Nothing was created — check the dates again."
+        "RECURRENCE_LIMIT" -> "The series is too long. Shorten the period or choose fewer weekdays."
+        "NO_OCCURRENCES" -> "The selected weekdays do not occur in this period."
+        "INVALID_PERIOD" -> "The end date must not be earlier than the start date."
+        "INVALID_ALTERNATIVE_DATE" -> "An alternative was chosen for a date outside the series. Check the dates again."
+        "CONFIRMATION_REQUIRED" -> "Confirm the whole series to create it."
         "VALIDATION_ERROR" -> "Check the entered data. $message"
         else -> if (status >= 500) "The server is temporarily unavailable (HTTP $status). Try again later." else message
     }

@@ -2,6 +2,7 @@ package com.workstudio.mobile
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Typed repository of the client endpoints. Every call runs on Dispatchers.IO. */
@@ -51,8 +52,17 @@ internal object WorkApi {
 
     // ---------- bookings ----------
 
-    suspend fun history(token: String, page: Int, pageSize: Int = 25): BookingPage = io {
-        val data = StudioApi.get("/bookings/history?page=$page&pageSize=$pageSize", token)
+    /** Own bookings, newest first. Optional filters: [status], [fromDate]..[toDate] (facility-local dates). */
+    suspend fun history(
+        token: String, page: Int, pageSize: Int = 25,
+        status: String? = null, fromDate: String? = null, toDate: String? = null
+    ): BookingPage = io {
+        val filters = buildString {
+            if (status != null) append("&status=${q(status)}")
+            if (fromDate != null) append("&fromDate=${q(fromDate)}")
+            if (toDate != null) append("&toDate=${q(toDate)}")
+        }
+        val data = StudioApi.get("/bookings/history?page=$page&pageSize=$pageSize$filters", token)
         BookingPage(
             data.optJSONArray("bookings").objects().map { it.toBooking() },
             data.optInt("total"), data.optInt("page", page), data.optInt("pageSize", pageSize)
@@ -70,6 +80,28 @@ internal object WorkApi {
             .put("workspaceId", workspaceId).put("tariffId", tariffId)
             .put("date", date).put("startTime", start).put("endTime", end)
             .put("confirm", true), token).getJSONObject("booking").toBooking()
+    }
+
+    // ---------- recurring series (SRS 3.2.4, FR-REC) ----------
+
+    private fun recurringBody(request: RecurringRequest) = JSONObject()
+        .put("workspaceId", request.workspaceId).put("tariffId", request.tariffId)
+        .put("fromDate", request.fromDate).put("toDate", request.toDate)
+        .put("weekdays", JSONArray(request.weekdays.sorted()))
+        .put("startTime", request.startTime).put("endTime", request.endTime)
+        .put("alternatives", JSONArray(request.alternatives.map { (date, workspaceId) ->
+            JSONObject().put("date", date).put("workspaceId", workspaceId)
+        }))
+
+    /** Read-only check of every weekly occurrence; nothing is reserved. */
+    suspend fun recurringPreview(token: String, request: RecurringRequest): RecurringPreview = io {
+        StudioApi.post("/bookings/recurring/preview", recurringBody(request), token).toRecurringPreview()
+    }
+
+    /** Creates the whole series atomically (409 RECURRING_CONFLICT = nothing created). Each occurrence is paid separately. */
+    suspend fun recurringCreate(token: String, request: RecurringRequest): RecurringResult = io {
+        val data = StudioApi.post("/bookings/recurring", recurringBody(request).put("confirm", true), token)
+        RecurringResult(data.optJSONArray("bookings").objects().map { it.toBooking() }, data.optString("totalAmount"))
     }
 
     // ---------- payments ----------

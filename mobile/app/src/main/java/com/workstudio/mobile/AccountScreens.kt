@@ -2,8 +2,12 @@ package com.workstudio.mobile
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
@@ -258,32 +262,63 @@ private fun LegendDot(color: Color, label: String) {
     }
 }
 
-/** Full booking history with pagination (GET /bookings/history). */
+/**
+ * Full booking history with filters and pagination (GET /bookings/history, FR-HIS / UC5):
+ * status and period are filtered on the server, the text search works inside the loaded page.
+ */
 @Composable
 private fun BookingHistory(
     token: String, reloadKey: Int, now: Long, busy: Boolean,
     onError: (Exception) -> Unit, onOpen: (Booking) -> Unit, onPay: (Booking) -> Unit
 ) {
     var page by rememberSaveable { mutableIntStateOf(1) }
+    var statusName by rememberSaveable { mutableStateOf(HistoryStatus.ALL.name) }
+    var periodName by rememberSaveable { mutableStateOf(HistoryPeriod.ALL.name) }
+    var search by rememberSaveable { mutableStateOf("") }
     var data by remember { mutableStateOf<BookingPage?>(null) }
+    var loadError by remember { mutableStateOf("") }
+    var retry by remember { mutableIntStateOf(0) }
+    val status = HistoryStatus.valueOf(statusName)
+    val period = HistoryPeriod.valueOf(periodName)
 
     // Re-read every 15 s: payment callbacks and hold expiry change status on the server.
-    LaunchedEffect(page, reloadKey) {
+    LaunchedEffect(page, reloadKey, status, period, retry) {
+        data = null
+        loadError = ""
+        val (from, to) = period.range(todayInFacility())
         while (true) {
-            try { data = WorkApi.history(token, page, PAGE_SIZE) }
+            try { data = WorkApi.history(token, page, PAGE_SIZE, status.apiValue, from?.toString(), to?.toString()) }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { onError(e); return@LaunchedEffect }
+            catch (e: Exception) {
+                if (e.isUnauthenticated) onError(e) else loadError = e.userMessage()
+                return@LaunchedEffect
+            }
             delay(15_000L)
         }
     }
-    val bookings = data?.bookings.orEmpty()
+    val bookings = data?.bookings.orEmpty().filter { it.matches(search) }
     val total = data?.total ?: 0
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (data == null) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = WorkColors.Blue) }
-        if (data != null && bookings.isEmpty()) item { EmptyState("You have no bookings yet.") }
+        item {
+            HistoryFilters(
+                status = status, period = period, search = search,
+                onStatus = { statusName = it.name; page = 1 }, onPeriod = { periodName = it.name; page = 1 },
+                onSearch = { search = it }
+            )
+            data?.let { Text("$total booking(s) found", fontSize = 11.sp, color = WorkColors.Muted, modifier = Modifier.padding(top = 6.dp)) }
+        }
+        if (loadError.isNotBlank()) item {
+            Text(loadError, color = WorkColors.Red, fontSize = 12.sp)
+            SecondaryButton("Retry", onClick = { retry++ })
+        }
+        if (data == null && loadError.isBlank()) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = WorkColors.Blue) }
+        if (data != null && bookings.isEmpty()) item {
+            EmptyState(if (status == HistoryStatus.ALL && period == HistoryPeriod.ALL && search.isBlank())
+                "You have no bookings yet." else "No bookings match the filters.")
+        }
         items(bookings, key = { it.id }) { booking ->
             BookingCard(booking, now, onClick = { onOpen(booking) }, busy = busy, onPay = onPay)
         }
@@ -315,7 +350,7 @@ private fun BookingCard(
             }
             Spacer(Modifier.height(4.dp))
             Text("${displayDate(booking.date)} · ${booking.startTime}–${booking.endTime}", fontSize = 12.sp, color = WorkColors.Ink)
-            if (booking.isRecurring) Text("Recurring booking", fontSize = 11.sp, color = WorkColors.Blue)
+            if (booking.isRecurring) Text("↻ Part of a weekly series · paid separately", fontSize = 11.sp, color = WorkColors.Blue)
             Text("${booking.tariffName} · ₴${moneyLabel(booking.amount)}", fontSize = 13.sp, color = WorkColors.Ink, fontWeight = FontWeight.Medium)
             Text("Payment: ${paymentStatusLabel(booking.paymentStatus)}", fontSize = 12.sp,
                 color = if (booking.paymentStatus == "REQUIRES_REVIEW") WorkColors.Red else WorkColors.Ink)
@@ -373,6 +408,39 @@ private fun InfoRow(label: String, value: String) {
     Row {
         Text(label, fontSize = 12.sp, color = WorkColors.Muted, modifier = Modifier.width(84.dp))
         Text(value, fontSize = 13.sp, color = WorkColors.Ink, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun HistoryFilters(
+    status: HistoryStatus, period: HistoryPeriod, search: String,
+    onStatus: (HistoryStatus) -> Unit, onPeriod: (HistoryPeriod) -> Unit, onSearch: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedTextField(
+            value = search, onValueChange = onSearch, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Search by workspace, tariff or ID", fontSize = 12.sp) },
+            textStyle = TextStyle(fontSize = 13.sp)
+        )
+        FilterRow(HistoryStatus.entries, status, { it.label }, onStatus)
+        FilterRow(HistoryPeriod.entries, period, { it.label }, onPeriod)
+    }
+}
+
+@Composable
+private fun <T> FilterRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { option ->
+            val on = option == selected
+            Surface(
+                onClick = { onSelect(option) }, shape = RoundedCornerShapeTariff,
+                color = if (on) WorkColors.Blue else Color.White,
+                border = BorderStroke(1.dp, WorkColors.Blue)
+            ) {
+                Text(label(option), color = if (on) Color.White else WorkColors.Blue, fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+            }
+        }
     }
 }
 

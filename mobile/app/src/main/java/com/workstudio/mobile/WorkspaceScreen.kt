@@ -53,6 +53,8 @@ internal fun ClientHome(
     var start by rememberSaveable { mutableStateOf("10:00") }
     var end by rememberSaveable { mutableStateOf("11:00") }
     var detailsId by rememberSaveable { mutableStateOf<String?>(null) }
+    /** Weekly booking screen: null = closed, "" = opened without a preselected workspace. */
+    var recurringFor by rememberSaveable { mutableStateOf<String?>(null) }
 
     var availability by remember { mutableStateOf<Availability?>(null) }
     var schedule by remember { mutableStateOf<Map<String, OpeningHours?>>(emptyMap()) }
@@ -105,8 +107,9 @@ internal fun ClientHome(
         }
     }
 
-    BackHandler(enabled = detailsId != null) { detailsId = null }
-    BackHandler(enabled = detailsId == null && tab != TAB_SPACES) { tab = TAB_SPACES }
+    BackHandler(enabled = recurringFor != null) { recurringFor = null }
+    BackHandler(enabled = recurringFor == null && detailsId != null) { detailsId = null }
+    BackHandler(enabled = recurringFor == null && detailsId == null && tab != TAB_SPACES) { tab = TAB_SPACES }
 
     // Provider-hosted LiqPay page. Returning from it is NOT proof of payment: we only refresh server state.
     hostedCheckout?.let { checkout ->
@@ -119,6 +122,25 @@ internal fun ClientHome(
         return
     }
 
+    recurringFor?.let { preselected ->
+        RecurringBookingScreen(
+            token = token.orEmpty(), workspaces = availability?.workspaces.orEmpty(),
+            initialWorkspaceId = preselected.ifBlank { null }, initialStart = start, initialEnd = end,
+            hours = dayKey?.let { schedule[it] },
+            onBack = { recurringFor = null },
+            onCreated = { result ->
+                recurringFor = null
+                detailsId = null
+                tab = TAB_BOOKINGS
+                bookingsRefresh++
+                notice = Notice("Weekly series created: ${result.bookings.size} bookings, total ₴${moneyLabel(result.totalAmount)}. " +
+                    "Pay each date separately in My bookings before its deadline.", false)
+            },
+            onError = ::fail
+        )
+        return
+    }
+
     val openedId = detailsId
     if (openedId != null) {
         val space = availability?.workspaces?.firstOrNull { it.id == openedId }
@@ -128,10 +150,12 @@ internal fun ClientHome(
             notice = notice?.text.orEmpty(), onDismissNotice = { notice = null },
             onBack = { detailsId = null },
             onPickRange = { range -> start = range.startTime; end = suggestedEnd(range) },
+            onPickTime = { range -> start = range.startTime; end = range.endTime },
             onBook = { chosen ->
                 if (isGuest) onLoginRequested()
                 else { selectedSpace = chosen; detailsId = null; tab = TAB_TARIFFS }
-            }
+            },
+            onRecurring = if (isGuest) null else ({ recurringFor = openedId })
         )
         return
     }
@@ -147,6 +171,8 @@ internal fun ClientHome(
                     onRefresh = { spacesRefresh++ },
                     onLoginRequested = onLoginRequested,
                     onOpen = { detailsId = it.id },
+                    onPickTime = { range -> start = range.startTime; end = range.endTime },
+                    onRecurring = if (isGuest) null else ({ recurringFor = "" }),
                     onBook = { space ->
                         if (isGuest) onLoginRequested() else { selectedSpace = space; tab = TAB_TARIFFS }
                     }

@@ -132,3 +132,29 @@ internal fun periodTitle(view: CalendarView, anchor: LocalDate): String {
         CalendarView.MONTH -> from.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale.ENGLISH))
     }
 }
+
+// ---------- booking history filters (FR-HIS, UC5) ----------
+
+internal enum class HistoryStatus(val label: String, val apiValue: String?) {
+    ALL("All", null), PENDING("Awaiting payment", "PENDING_PAYMENT"), CONFIRMED("Confirmed", "CONFIRMED"),
+    COMPLETED("Completed", "COMPLETED"), CANCELLED("Cancelled", "CANCELLED")
+}
+
+internal enum class HistoryPeriod(val label: String) {
+    ALL("All time"), UPCOMING("Upcoming"), LAST_30("Last 30 days"), LAST_90("Last 3 months");
+
+    /** Inclusive fromDate / toDate sent to the server (null = open end). */
+    fun range(today: LocalDate): Pair<LocalDate?, LocalDate?> = when (this) {
+        ALL -> null to null
+        UPCOMING -> today to null
+        LAST_30 -> today.minusDays(30) to today
+        LAST_90 -> today.minusMonths(3) to today
+    }
+}
+
+/** Case-insensitive search inside the loaded history page. */
+internal fun Booking.matches(query: String): Boolean {
+    val q = query.trim()
+    if (q.isEmpty()) return true
+    return listOf(workspaceName, tariffName, reference, date).any { it.contains(q, ignoreCase = true) }
+}

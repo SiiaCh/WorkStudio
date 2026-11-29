@@ -1,6 +1,5 @@
 package com.workstudio.mobile
 
-import android.app.DatePickerDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,8 +20,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import java.time.LocalDate
-import java.time.ZoneId
 
 private data class SpaceBadge(val label: String, val background: Color, val foreground: Color)
 
@@ -40,11 +37,25 @@ internal fun SpacesTab(
     availability: Availability?, error: String,
     onDate: (String) -> Unit, onStart: (String) -> Unit, onEnd: (String) -> Unit,
     onRefresh: () -> Unit, onLoginRequested: () -> Unit,
-    onOpen: (Workspace) -> Unit, onBook: (Workspace) -> Unit
+    onOpen: (Workspace) -> Unit, onBook: (Workspace) -> Unit, onPickTime: (FreeRange) -> Unit,
+    onRecurring: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val workspaces = availability?.workspaces.orEmpty()
     val options = timeOptions(hours)
+    // Sprint 2: "more time offers" — for every workspace booked at the chosen hours, load its free ranges
+    // once per date/time and offer slots of the same duration. Not part of the 1-second polling loop.
+    val busyIds = workspaces.filter { !it.available && it.status != "UNAVAILABLE" }.map { it.id }
+    var offers by remember { mutableStateOf<Map<String, List<FreeRange>>>(emptyMap()) }
+    LaunchedEffect(date, start, end, busyIds.joinToString()) {
+        offers = offers.filterKeys { it in busyIds }
+        if (intervalError != null) return@LaunchedEffect
+        for (id in busyIds) {
+            try { offers = offers + (id to alternativeTimes(WorkApi.availableSlots(id, date).ranges, start, end)) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* offers are optional; the card still links to the details screen */ }
+        }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
@@ -65,15 +76,8 @@ internal fun SpacesTab(
             Text("Select date", fontWeight = FontWeight.Bold, color = WorkColors.Ink, fontSize = 12.sp)
             Spacer(Modifier.height(5.dp))
             OutlinedButton(
-                onClick = {
-                    val current = runCatching { LocalDate.parse(date) }.getOrDefault(todayInFacility())
-                    DatePickerDialog(context, { _, year, month, day ->
-                        onDate(LocalDate.of(year, month + 1, day).toString())
-                    }, current.year, current.monthValue - 1, current.dayOfMonth).apply {
-                        // Past dates are rejected by the API: block them in the picker.
-                        datePicker.minDate = todayInFacility().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    }.show()
-                },
+                // Past dates are rejected by the API: the picker blocks them.
+                onClick = { showDatePicker(context, date, onPick = onDate) },
                 modifier = Modifier.fillMaxWidth().height(45.dp),
                 shape = RoundedCornerShape(7.dp),
                 border = BorderStroke(1.dp, WorkColors.Ink),
@@ -110,6 +114,9 @@ internal fun SpacesTab(
                 }
                 TextButton(onClick = onRefresh) { Text("Refresh", color = WorkColors.Blue, fontSize = 12.sp) }
             }
+            if (onRecurring != null && workspaces.isNotEmpty()) {
+                SecondaryButton("↻  Weekly booking (repeat on chosen days)", onClick = onRecurring)
+            }
             if (error.isNotBlank()) Text(error, color = WorkColors.Red, fontSize = 12.sp)
         }
         when {
@@ -121,7 +128,8 @@ internal fun SpacesTab(
             }
         }
         items(workspaces, key = { it.id }) { space ->
-            WorkspaceCard(space, start, end, onOpen = { onOpen(space) }, onBook = { onBook(space) }, isGuest = isGuest)
+            WorkspaceCard(space, start, end, offers = offers[space.id].orEmpty(), isGuest = isGuest,
+                onOpen = { onOpen(space) }, onBook = { onBook(space) }, onPickTime = onPickTime)
         }
     }
 }
@@ -149,7 +157,10 @@ private fun NoFreePlaces(suggestions: List<SuggestedDate>, onPick: (String) -> U
 }
 
 @Composable
-private fun WorkspaceCard(space: Workspace, start: String, end: String, isGuest: Boolean, onOpen: () -> Unit, onBook: () -> Unit) {
+private fun WorkspaceCard(
+    space: Workspace, start: String, end: String, offers: List<FreeRange>, isGuest: Boolean,
+    onOpen: () -> Unit, onBook: () -> Unit, onPickTime: (FreeRange) -> Unit
+) {
     val badge = space.badge()
     val unavailable = space.status == "UNAVAILABLE"
     Surface(
@@ -175,19 +186,41 @@ private fun WorkspaceCard(space: Workspace, start: String, end: String, isGuest:
                     else -> "◷  " + unavailableReasonLabel(space.unavailableReason, space.status)
                 }, color = WorkColors.Ink, fontSize = 12.sp
             )
+            if (!space.available && !unavailable && offers.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                TimeOffers(offers, onPickTime)
+            }
             Spacer(Modifier.height(9.dp))
             when {
                 space.available -> PrimaryButton(if (isGuest) "Sign in to book" else "Book workspace", onClick = onBook)
                 unavailable -> PrimaryButton("Unavailable", onClick = {}, enabled = false)
                 // Occupied for this interval: show the free ranges of this workspace.
-                else -> PrimaryButton("Choose another time", onClick = onOpen)
+                else -> PrimaryButton("See all free time", onClick = onOpen)
             }
         }
     }
 }
 
+/** Free start times with the same duration (tap = use as From / To). */
 @Composable
-private fun TimePickerField(value: String, options: List<String>, onSelect: (String) -> Unit) {
+private fun TimeOffers(offers: List<FreeRange>, onPick: (FreeRange) -> Unit) {
+    Text("Free for the same duration:", fontSize = 11.sp, color = WorkColors.Muted)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+        offers.forEach { offer ->
+            Surface(
+                onClick = { onPick(offer) }, shape = RoundedCornerShape(6.dp), color = WorkColors.LightGreen,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("${offer.startTime}–${offer.endTime}", color = WorkColors.DarkGreen, fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 7.dp))
+            }
+        }
+        repeat(3 - offers.size.coerceAtMost(3)) { Spacer(Modifier.weight(1f)) }
+    }
+}
+
+@Composable
+internal fun TimePickerField(value: String, options: List<String>, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(
@@ -218,7 +251,8 @@ private fun TimePickerField(value: String, options: List<String>, onSelect: (Str
 internal fun WorkspaceDetailsScreen(
     workspaceId: String, workspace: Workspace?, date: String, start: String, end: String,
     intervalError: String?, isGuest: Boolean, notice: String, onDismissNotice: () -> Unit,
-    onBack: () -> Unit, onPickRange: (FreeRange) -> Unit, onBook: (Workspace) -> Unit
+    onBack: () -> Unit, onPickRange: (FreeRange) -> Unit, onPickTime: (FreeRange) -> Unit,
+    onBook: (Workspace) -> Unit, onRecurring: (() -> Unit)?
 ) {
     var slots by remember { mutableStateOf<WorkspaceSlots?>(null) }
     var slotsError by remember { mutableStateOf("") }
@@ -258,8 +292,8 @@ internal fun WorkspaceDetailsScreen(
                     Surface(color = Color.White, shape = CardShape, modifier = Modifier.fillMaxWidth().border(1.dp, WorkColors.Ink, CardShape)) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             DetailRow("Type", space.type)
-                            DetailRow("Zone", space.location)
-                            DetailRow("Features", space.description)
+                            DetailRow("Location", space.location)
+                            DetailRow("Description", space.description)
                         }
                     }
                 }
@@ -292,6 +326,8 @@ internal fun WorkspaceDetailsScreen(
                     current == null -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = WorkColors.Blue)
                     current.ranges.isEmpty() -> Text(freeRangesEmptyLabel(current.unavailableReason), color = WorkColors.Brown, fontSize = 12.sp)
                     else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val sameLength = if (workspace?.available == false) alternativeTimes(current.ranges, start, end) else emptyList()
+                        if (sameLength.isNotEmpty()) TimeOffers(sameLength, onPickTime)
                         Text("Tap a range to use it as From / To:", fontSize = 11.sp, color = WorkColors.Ink)
                         current.ranges.forEach { range ->
                             SecondaryButton("${range.startTime} – ${range.endTime}", onClick = { onPickRange(range) }, color = WorkColors.DarkGreen)
@@ -301,6 +337,11 @@ internal fun WorkspaceDetailsScreen(
             }
         }
         MessageBanner(notice, true, onDismissNotice)
+        if (onRecurring != null && workspace != null && workspace.status != "UNAVAILABLE") {
+            TextButton(onClick = onRecurring, modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+                Text("↻  Book weekly (recurring)", color = WorkColors.Blue, fontWeight = FontWeight.Bold)
+            }
+        }
         val canBook = workspace != null && workspace.available && intervalError == null
         PrimaryButton(
             text = when {

@@ -12,10 +12,12 @@ Kotlin + Jetpack Compose, no third-party networking libraries. UI language: Engl
 | Session | Bearer token encrypted with an Android Keystore AES-GCM key (`SecureSession.kt`); any `401` clears it and returns to login |
 | Spaces | Date + From/To selection, live availability (`GET /workspaces/availability`, polled every second while visible), Free / Occupied / Unavailable badges |
 | No free places | "No available desks" state with nearest alternative dates from `suggestedDates` |
-| Workspace details | Type, zone, features, current status and free time ranges for the day (`GET /workspaces/:id/available-slots`); tapping a range fills From/To |
+| Workspace details | Type, location, description, current status and free time ranges for the day (`GET /workspaces/:id/available-slots`); tapping a range fills From/To; when the workspace is booked, free start times of the same duration are offered |
+| More time offers | An occupied workspace card shows up to three free slots of the same duration (earlier and later); a tap sets From/To |
+| Weekly booking | `RecurringScreen.kt`: workspace, tariff, first/last date, weekdays, time → `POST /bookings/recurring/preview` → a free alternative workspace for each taken date → `POST /bookings/recurring` (whole series atomically). Every date is a separate booking paid on its own |
 | Tariffs | Prices loaded from `GET /tariffs` (never hard-coded); a tariff price is a fixed price per booking |
 | Booking | Confirmation dialog → `POST /bookings`; `409` conflict / invalid period → clear message and return to selection |
-| My bookings | **Calendar** (`GET /bookings/calendar`): Day / Week / Month views (week by default), "No upcoming bookings found" + "Book a workspace" when empty, retry on errors; month grid with markers for awaiting-payment / confirmed days, tap a day → its bookings, tap a booking → details. **History** (`GET /bookings/history`) with pagination. Status badges, payment deadline countdown, booking details dialog with Pay action |
+| My bookings | **Calendar** (`GET /bookings/calendar`): Day / Week / Month views (week by default), "No upcoming bookings found" + "Book a workspace" when empty, retry on errors; month grid with markers for awaiting-payment / confirmed days, tap a day → its bookings, tap a booking → details. **History** (`GET /bookings/history`) with status and period filters (server-side), search by workspace / tariff / ID, pagination; weekly-series bookings are marked. Status badges, payment deadline countdown, booking details dialog with Pay action |
 | Payment | LiqPay **test** hosted checkout in a WebView (`POST /bookings/:id/payments/liqpay`), shown only when the backend reports `paymentIntegrationAvailable`. Card data is entered only on the LiqPay page. The booking is confirmed only by the server after the signed callback; the app just refreshes the status |
 | Profile | Name, email, role, email verification status, resend verification, logout |
 
@@ -38,6 +40,9 @@ Kotlin + Jetpack Compose, no third-party networking libraries. UI language: Engl
 | LiqPay payment integration | `LiqPayCheckout.kt`, payment dialog |
 | Workplace and date selection for available time slots | Workspace details screen |
 | Displaying available time slots | Workspace details screen (`available-slots`) |
+| Recurring booking configuration screen + backend integration | `RecurringScreen.kt`, `RecurringLogic.kt`, `WorkApi.recurringPreview/recurringCreate` |
+| Booking history and current bookings screen | Booking tab → Calendar / History with filters |
+| More time offers when the chosen workspace is booked | `alternativeTimes()` in `RecurringLogic.kt`, Spaces cards and details screen |
 
 ## Code structure (`app/src/main/java/com/workstudio/mobile`)
 
@@ -54,7 +59,9 @@ Kotlin + Jetpack Compose, no third-party networking libraries. UI language: Engl
 | `AuthScreens.kt` | Login and registration |
 | `WorkspaceScreen.kt` | `ClientHome`: tabs, availability polling, booking confirmation, payment flow |
 | `SpacesScreens.kt` | Workspace list, date/time selection, no-free-places state, workspace details with free ranges |
-| `AccountScreens.kt` | My bookings (calendar, history, booking details), tariffs, profile |
+| `AccountScreens.kt` | My bookings (calendar, history with filters, booking details), tariffs, profile |
+| `RecurringScreen.kt` | Weekly booking: settings, server preview, alternatives, confirmation |
+| `RecurringLogic.kt` | Series dates and checks, "more time offers" calculation |
 | `LiqPayCheckout.kt` | LiqPay hosted checkout WebView and idempotency-key store |
 
 Backend compatibility: written against `backend/docs/API.md` of `main` (commit `217ef44`): `available-slots`, fixed per-booking tariff prices (no billing unit), LiqPay test checkout v7.
@@ -85,7 +92,7 @@ For a local backend: change `StudioApi.ROOT` to `http://127.0.0.1:3000/api`, run
 
 ## Tests
 
-- Unit tests: `BookingValidationTest` (TC-03 client-side period validation), `FormattersTest` (time options, labels, dates), `CalendarPeriodTest` (TC-13 Day / Week / Month periods).
+- Unit tests: `BookingValidationTest` (TC-03 client-side period validation), `FormattersTest` (time options, labels, dates), `CalendarPeriodTest` (TC-13 Day / Week / Month periods), `RecurringLogicTest` (series dates/checks, alternatives, time offers, history filters).
 - Functional scenarios TC-01…TC-08 and TC-11 are executed by the QA team; this README is not a test report.
 
 ## Secrets and Git

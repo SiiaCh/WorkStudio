@@ -136,3 +136,33 @@ internal fun JSONObject.toBooking() = Booking(
     reference = stringOrNull("reference") ?: optString("id"),
     isRecurring = optBoolean("isRecurring")
 )
+
+// ---------- recurring series (POST /bookings/recurring[/preview]) ----------
+
+/** One weekly occurrence as assessed by the server. [alternatives] are free workspaces for the same time. */
+internal data class RecurringOccurrence(
+    val date: String, val workspaceId: String, val workspaceName: String,
+    val available: Boolean, val unavailableReason: String?, val amount: String,
+    val alternatives: List<Workspace>
+)
+
+internal data class RecurringPreview(
+    val canCreate: Boolean, val occurrences: List<RecurringOccurrence>,
+    val totalAmount: String, val currency: String
+) {
+    val conflicts: List<RecurringOccurrence> get() = occurrences.filter { !it.available }
+}
+
+internal data class RecurringResult(val bookings: List<Booking>, val totalAmount: String)
+
+internal fun JSONObject.toOccurrence() = RecurringOccurrence(
+    date = optString("date"), workspaceId = optString("workspaceId"), workspaceName = optString("workspaceName"),
+    available = optBoolean("available"), unavailableReason = stringOrNull("unavailableReason"),
+    amount = optString("amount"), alternatives = optJSONArray("alternatives").objects().map { it.toWorkspace() }
+)
+
+internal fun JSONObject.toRecurringPreview() = RecurringPreview(
+    canCreate = optBoolean("canCreate"),
+    occurrences = optJSONArray("occurrences").objects().map { it.toOccurrence() },
+    totalAmount = optString("totalAmount"), currency = optString("currency", "UAH")
+)
