@@ -27,7 +27,7 @@ private const val TAB_PROFILE = 3
 
 /** Errors after which the user must go back and choose another place/time (TC-03, TC-04). */
 private val selectionErrors = setOf(
-    "BOOKING_CONFLICT", "WORKSPACE_OCCUPIED_NOW", "WORKSPACE_UNAVAILABLE", "OUTSIDE_OPENING_HOURS",
+    "OCCUPANCY_CONFLICT", "BOOKING_CONFLICT", "WORKSPACE_OCCUPIED_NOW", "WORKSPACE_UNAVAILABLE", "OUTSIDE_OPENING_HOURS",
     "INVALID_INTERVAL", "INVALID_LOCAL_TIME", "BOOKING_IN_PAST", "DATE_IN_PAST", "WORKSPACE_NOT_FOUND"
 )
 
@@ -223,7 +223,7 @@ internal fun ClientHome(
             title = { Text("Confirm booking") },
             text = {
                 Text("${space?.name.orEmpty()}\n${displayDate(date)} · $start–$end\nTariff: ${tariff.name}\n" +
-                    "Total: ₴${moneyLabel(tariff.price)}\n\n" +
+                    "Total: ₴${moneyLabel(hourlyEstimate(tariff.price,start,end))}\n\n" +
                     "The workspace will be held as \"Awaiting payment\". If it is not paid before the deadline, the hold is cancelled.")
             },
             confirmButton = {

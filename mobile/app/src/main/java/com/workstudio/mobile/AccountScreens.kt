@@ -526,7 +526,7 @@ private fun TariffCard(tariff: Tariff, featured: Boolean, selectable: Boolean, o
             Text(tariff.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = fg)
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("₴${moneyLabel(tariff.price)}", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = fg)
-                Text(" / booking", fontSize = 12.sp, color = if (featured) Color(0xFFD9D9D9) else WorkColors.Muted,
+                Text(" / hour", fontSize = 12.sp, color = if (featured) Color(0xFFD9D9D9) else WorkColors.Muted,
                     modifier = Modifier.padding(bottom = 5.dp))
             }
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = if (featured) Color.LightGray else Color(0xFFDDDDDD))

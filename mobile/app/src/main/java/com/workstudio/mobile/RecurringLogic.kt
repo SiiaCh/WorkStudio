@@ -39,6 +39,7 @@ internal object RecurringLogic {
             weekdays.isEmpty() -> "Choose at least one weekday."
             !endTime.isAfter(startTime) -> "\"To\" must be later than \"From\"."
             dates(from, to, weekdays).isEmpty() -> "The selected weekdays do not occur in this period."
+            java.time.Duration.between(startTime,endTime).toMinutes() % 60L != 0L -> "Choose a positive whole-hour booking duration."
             else -> null
         }
     }

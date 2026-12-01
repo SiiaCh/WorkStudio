@@ -1,3 +1,4 @@
+import { occupancyInclude } from "./views.js";
 import { prisma } from "../db/prisma.js";
 import { env } from "../config/env.js";
 import { facility, addDays, bookingInterval, localParts, openingBounds } from "../config/facility.js";
@@ -22,13 +23,14 @@ export async function availability(input: z.infer<typeof availabilitySchema>) {
   const searchEnd = openingBounds(addDays(date, env.AVAILABILITY_SUGGESTION_DAYS))?.endsAt ??
     new Date(addDays(date, env.AVAILABILITY_SUGGESTION_DAYS + 1) + "T23:59:59Z");
   const [workspaces, bookings] = await prisma.$transaction([
-    prisma.workspace.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" } }),
+    prisma.workspace.findMany({ where: { deletedAt: null }, include: occupancyInclude, orderBy: { name: "asc" } }),
     prisma.booking.findMany({ where: { ...activeWhere(now), startsAt: { lt: searchEnd }, endsAt: { gt: interval?.startsAt ?? now } } }),
   ], { isolationLevel: "RepeatableRead" });
   const results = workspaces.map(workspace => {
     const reason = !interval ? "FACILITY_CLOSED" : interval.startsAt < now ? "INTERVAL_IN_PAST" : blockedReason(workspace, interval, bookings, now);
     const next = interval ? bookings.filter(booking => booking.workspaceId === workspace.id && booking.startsAt >= interval.startsAt).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())[0] : undefined;
-    const until = !reason && bounds ? new Date(Math.min(bounds.endsAt.getTime(), next?.startsAt.getTime() ?? Infinity)) : null;
+    const nextOccupancy = workspace.occupancies.filter(o=>o.startsAt >= (interval?.startsAt ?? now)).sort((a,b)=>a.startsAt.getTime()-b.startsAt.getTime())[0];
+    const until = !reason && bounds ? new Date(Math.min(bounds.endsAt.getTime(), next?.startsAt.getTime() ?? Infinity, nextOccupancy?.startsAt.getTime() ?? Infinity)) : null;
     return { ...workspaceView(workspace), available: !reason, unavailableReason: reason, availableUntil: until };
   });
   const suggestedDates: Array<{ date: string; workspaceIds: string[]; locations: string[] }> = [];

@@ -90,6 +90,7 @@ internal fun paymentStatusLabel(status: String?): String = when (status) {
 
 /** Why a workspace is not free for the selected interval (availability unavailableReason). */
 internal fun unavailableReasonLabel(reason: String?, status: String): String = when (reason) {
+    "OCCUPANCY_CONFLICT" -> "Temporarily occupied for this time"
     "BOOKING_CONFLICT" -> "Already booked for this time"
     "WORKSPACE_OCCUPIED_NOW" -> "Occupied right now"
     "WORKSPACE_UNAVAILABLE" -> "Currently unavailable"

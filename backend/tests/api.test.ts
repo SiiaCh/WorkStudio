@@ -223,19 +223,19 @@ describe("HTTP integration", { concurrency: false }, () => {
       await assert.rejects(prisma.booking.update({ where: { id: completed.id }, data: { status: "CONFIRMED" } }));
     } finally { await stop(); }
   });
-  test("fixed occurrence pricing and public free ranges preserve integration contracts", async () => {
+  test("hourly booking pricing and public free ranges preserve integration contracts", async () => {
     const { workspace, tariff } = await catalog(); // Existing {name, price} request, no unit.
-    const b = await booking(workspace, tariff, { endTime: "11:01" });
+    const b = await booking(workspace, tariff, { endTime: "11:00" });
     assert.equal(b.amount, "150.00");
     assert.equal((await pay(b.id)).status, 200);
     const path = "/workspaces/" + workspace.id + "/available-slots?date=" + date;
     const ranges = await ok(path);
-    assert.deepEqual(ranges.availableRanges.map((r: any) => [r.startTime, r.endTime]), [["08:00", "10:00"], ["11:01", "22:00"]]);
+    assert.deepEqual(ranges.availableRanges.map((r: any) => [r.startTime, r.endTime]), [["08:00", "10:00"], ["11:00", "22:00"]]);
     const publicJson = JSON.stringify(ranges);
     for (const privateId of [b.id, ownerId, tariff.id]) assert.equal(publicJson.includes(privateId), false);
-    await booking(workspace, tariff, { startTime: "11:01", endTime: "12:02" });
-    assert.deepEqual((await ok(path)).availableRanges.map((r: any) => [r.startTime, r.endTime]), [["08:00", "10:00"], ["12:02", "22:00"]]);
-    const input = { workspaceId: workspace.id, tariffId: tariff.id, fromDate: addDays(date, 14), toDate: addDays(date, 21), weekdays: [weekday(date) || 7], startTime: "10:00", endTime: "11:01" };
+    await booking(workspace, tariff, { startTime: "11:00", endTime: "12:00" });
+    assert.deepEqual((await ok(path)).availableRanges.map((r: any) => [r.startTime, r.endTime]), [["08:00", "10:00"], ["12:00", "22:00"]]);
+    const input = { workspaceId: workspace.id, tariffId: tariff.id, fromDate: addDays(date, 14), toDate: addDays(date, 21), weekdays: [weekday(date) || 7], startTime: "10:00", endTime: "11:00" };
     const preview = await ok("/bookings/recurring/preview", { token: client, method: "POST", body: input });
     assert.equal(preview.totalAmount, "300.00");
     const series = await ok("/bookings/recurring", { token: client, method: "POST", body: { ...input, confirm: true } }, 201);
@@ -389,8 +389,8 @@ describe("HTTP integration", { concurrency: false }, () => {
     assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);
     assert.equal(await prisma.bookingSeries.count(),before+1);
     const result=results.find(r=>r.status===201)!.body.data;
-    assert.equal(result.bookings.length,2);assert.equal(result.totalAmount,"300.00");
-    for(const b of result.bookings){assert.equal(b.seriesId,result.series.id);assert.equal(b.amount,"150.00");assert.equal(b.status,"PENDING_PAYMENT");}
+    assert.equal(result.bookings.length,2);assert.equal(result.totalAmount,"1200.00");
+    for(const b of result.bookings){assert.equal(b.seriesId,result.series.id);assert.equal(b.amount,"600.00");assert.equal(b.status,"PENDING_PAYMENT");}
   });
   test("history pagination/filtering and calendar distinguish ongoing, future and past without owner leaks", async()=>{
     const {workspace,tariff}=await catalog();const now=Date.now();
@@ -443,7 +443,7 @@ describe("HTTP integration", { concurrency: false }, () => {
     const key=weekdayNames[weekday(date)]!;const hours=facility.openingHours[key];facility.openingHours[key]=null;
     try{const closed=await ok(slotsPath);assert.equal(closed.unavailableReason,"FACILITY_CLOSED");assert.deepEqual(closed.availableRanges,[]);}finally{facility.openingHours[key]=hours;}
   });
-  test("recurrence preserves local times across DST with a fixed 100 UAH price per occurrence",async()=>{
+  test("recurrence preserves local times across DST with a 100 UAH hourly pricing",async()=>{
     const {workspace,tariff}=await catalog();
     await ok("/admin/tariffs/"+tariff.id,adminOptions("PATCH",{version:1,price:"100.00"}));
     const year=new Date().getUTCFullYear()+1;
@@ -451,10 +451,10 @@ describe("HTTP integration", { concurrency: false }, () => {
     const transition=addDays(marchEnd.toISOString().slice(0,10),-marchEnd.getUTCDay());
     const input={workspaceId:workspace.id,tariffId:tariff.id,fromDate:addDays(transition,-7),toDate:transition,weekdays:[7],startTime:"08:00",endTime:"12:00",confirm:true};
     const preview=await ok("/bookings/recurring/preview",{token:client,method:"POST",body:input});
-    assert.equal(preview.totalAmount,"200.00");
+    assert.equal(preview.totalAmount,"800.00");
     const result=await ok("/bookings/recurring",{token:client,method:"POST",body:input},201);
-    assert.equal(result.bookings.length,2);assert.equal(result.totalAmount,"200.00");
-    for(const b of result.bookings){assert.equal(b.startTime,"08:00");assert.equal(b.endTime,"12:00");assert.equal(b.amount,"100.00");assert.equal(b.seriesId,result.series.id);}
+    assert.equal(result.bookings.length,2);assert.equal(result.totalAmount,"800.00");
+    for(const b of result.bookings){assert.equal(b.startTime,"08:00");assert.equal(b.endTime,"12:00");assert.equal(b.amount,"400.00");assert.equal(b.seriesId,result.series.id);}
     assert.equal(new Date(result.bookings[1].startsAt).getTime()-new Date(result.bookings[0].startsAt).getTime(),(7*24-1)*3600000);
   });
   test("full-day holds, Unavailable and Occupied remain consistent across availability APIs",async()=>{
@@ -474,6 +474,45 @@ describe("HTTP integration", { concurrency: false }, () => {
     const unavailable=await ok(slots);assert.deepEqual(unavailable.availableRanges,[]);assert.equal(unavailable.unavailableReason,"WORKSPACE_UNAVAILABLE");
     assert.equal((await ok(interval)).workspaces.find((w:any)=>w.id===workspace.id).unavailableReason,"WORKSPACE_UNAVAILABLE");
   });
+  test("hourly pricing rejects fractional durations and payment uses saved server amounts",async()=>{
+ const {workspace,tariff}=await catalog();
+ await ok("/admin/tariffs/"+tariff.id,adminOptions("PATCH",{version:1,price:"100.00"}));
+ for(const [start,end,amount] of [["08:00","09:00","100.00"],["09:00","11:00","200.00"],["11:00","14:00","300.00"]]){
+  const b=await booking(workspace,tariff,{startTime:start,endTime:end});assert.equal(b.amount,amount);
+  assert.equal((await pay(b.id)).body.data.payment.amount,amount);
+ }
+ await error("/bookings",{token:client,method:"POST",body:{workspaceId:workspace.id,tariffId:tariff.id,date,startTime:"15:00",endTime:"16:30",confirm:true}},400,"INVALID_BOOKING_DURATION");
+ await error("/bookings/recurring",{token:client,method:"POST",body:{workspaceId:workspace.id,tariffId:tariff.id,fromDate:date,toDate:date,weekdays:[weekday(date)||7],startTime:"15:00",endTime:"16:30",confirm:true}},400,"INVALID_BOOKING_DURATION");
+ });
+ test("occupancy authorization, concurrency, recurring conflicts, cancellation and expiration",async()=>{
+ const {workspace,tariff}=await catalog();const path="/admin/workspaces/"+workspace.id+"/occupancies";
+ const body={date,startTime:"10:00",endTime:"11:30"};
+ await error(path,{method:"POST",key:randomUUID(),body},401);
+ await error(path,{token:client,method:"POST",key:randomUUID(),body},403);
+ await error(path,adminOptions("POST",{...body,startTime:"10:15"}),400);
+ const key=randomUUID();const first=await ok(path,adminOptions("POST",body,key),201);
+ assert.deepEqual(await ok(path,adminOptions("POST",body,key),201),first);
+ await error(path,adminOptions("POST",body),409);
+ await error("/bookings",{token:client,method:"POST",body:{workspaceId:workspace.id,tariffId:tariff.id,date,startTime:"11:00",endTime:"12:00",confirm:true}},409);
+ await error("/bookings/recurring",{token:client,method:"POST",body:{workspaceId:workspace.id,tariffId:tariff.id,fromDate:date,toDate:date,weekdays:[weekday(date)||7],startTime:"10:00",endTime:"11:00",confirm:true}},409);
+ const slots="/workspaces/"+workspace.id+"/available-slots?date="+date;
+ assert.deepEqual((await ok(slots)).availableRanges.map((r:any)=>[r.startTime,r.endTime]),[["08:00","10:00"],["11:30","22:00"]]);
+ await ok(path+"/"+first.occupancy.id,adminOptions("DELETE",{}));
+ assert.deepEqual((await ok(slots)).availableRanges.map((r:any)=>[r.startTime,r.endTime]),[["08:00","22:00"]]);
+ const raced=await Promise.all([request(path,adminOptions("POST",body)),request("/bookings",{token:client,method:"POST",body:{workspaceId:workspace.id,tariffId:tariff.id,date,startTime:"10:00",endTime:"11:00",confirm:true}})]);
+ assert.deepEqual(raced.map(r=>r.status).sort(),[201,409]);
+ const booked=await catalog();const reserved=await booking(booked.workspace,booked.tariff);
+ const occupiedPath="/admin/workspaces/"+booked.workspace.id+"/occupancies";
+ await error(occupiedPath,adminOptions("POST",body),409);
+ await pay(reserved.id);
+ await error(occupiedPath,adminOptions("POST",body),409);
+ // Separate desk for occupancy expiry, without changing production clocks or records.
+ const desk=(await catalog()).workspace;const p="/admin/workspaces/"+desk.id+"/occupancies";
+ const o=await ok(p,adminOptions("POST",body),201);
+ mock.timers.enable({apis:["Date"],now:localInstant(date,"11:30").getTime()});
+ try { const r=await ok("/workspaces/"+desk.id+"/available-slots?date="+date);assert.equal(r.workspaceStatus,"FREE");assert.equal(r.availableRanges[0].startTime,"11:31");assert.equal((await ok("/workspaces/"+desk.id)).workspace.status,"FREE"); }finally{mock.timers.reset();}
+ assert(o.occupancy.id);
+ });
   test("idle sessions expire and persistent failed-login limits block correct-password bypass", async () => {
     const login = await ok("/auth/login", { method: "POST", body: { email: "other@example.com", password } });
     const session = await prisma.session.findFirstOrThrow({ where: { user: { email: "other@example.com" } }, orderBy: { createdAt: "desc" } });

@@ -1,3 +1,4 @@
+import { facilityNow } from "../../services/facility";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MapPinOff, Move, RefreshCw } from "lucide-react";
 import type { Workspace, WorkspaceStatus } from "../../types";
@@ -14,6 +15,21 @@ type Pending = { workspace: Workspace; affected: AffectedBooking[] } | null;
 
 export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  type Occupancy={id:string;startsAt:string;endsAt:string};
+  const [occupancies,setOccupancies]=useState<Occupancy[]>([]);
+  const [occupancyDate,setOccupancyDate]=useState(facilityNow().date);
+  const [occupancyStart,setOccupancyStart]=useState("10:00");
+  const [occupancyEnd,setOccupancyEnd]=useState("11:00");
+  const halfHours=Array.from({length:29},(_,i)=>String(8+Math.floor(i/2)).padStart(2,"0")+":"+(i%2?"30":"00"));
+  async function loadOccupancies(id:string){const r=await apiRequest<{occupancies:Occupancy[]}>("/admin/workspaces/"+id+"/occupancies");setOccupancies(r.occupancies);}
+  useEffect(()=>{setOccupancies([]);if(!selectedId)return;let active=true;apiRequest<{occupancies:Occupancy[]}>("/admin/workspaces/"+selectedId+"/occupancies").then(r=>{if(active)setOccupancies(r.occupancies);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[selectedId,workspaces]);
+
+  useEffect(()=>{
+    const next=occupancies.flatMap(o=>[Date.parse(o.startsAt),Date.parse(o.endsAt)]).filter(t=>t>Date.now()).sort((a,b)=>a-b)[0];
+    if(!next||!selectedId)return;
+    const timer=window.setTimeout(()=>{void onReload().then(()=>loadOccupancies(selectedId)).catch(e=>setError(e.message));},Math.min(next-Date.now()+100,2147483647));
+    return()=>window.clearTimeout(timer);
+  },[occupancies,selectedId,onReload]);
   const [placingId, setPlacingId] = useState<string | null>(null);
   const [target, setTarget] = useState<WorkspaceStatus>("Available");
   const [query, setQuery] = useState(""); const [filter, setFilter] = useState<WorkspaceStatus | "all">("all");
@@ -50,8 +66,13 @@ export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
   }
 
   function applyStatus() {
-    if (!selected || target === selected.status) return;
+    if (!selected || target === selected.status && target!=="Occupied") return;
     void guarded(async () => {
+      if(target==="Occupied") {
+        const body={date:occupancyDate,startTime:occupancyStart,endTime:occupancyEnd};
+        await apiRequest("/admin/workspaces/"+selected.id+"/occupancies",{method:"POST",headers:{"Idempotency-Key":keyFor(JSON.stringify({id:selected.id,...body}))},body:JSON.stringify(body)});
+        keyRef.current=null;await onReload();await loadOccupancies(selected.id);setInfo("Temporary occupancy saved.");return;
+      }
       if (target === "Unavailable") {
         const affected = await fetchAffectedBookings(apiRequest, selected.id);
         setDialogError(""); setCanRetry(false); setPending({ workspace: selected, affected });
@@ -131,6 +152,8 @@ export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
               <h3>{selected.name}</h3>
               <p className="muted">{selected.type} · {selected.zone}</p>
               <p><span className={`status status-${selected.status.toLowerCase()}`}>{statusLabel(selected.status)}</span></p>
+              {target==="Occupied"&&<div className="form-grid" aria-label="Temporary occupancy interval"><label>Date<input type="date" min={facilityNow().date} value={occupancyDate} onChange={e=>setOccupancyDate(e.target.value)}/></label><label>Start time<select value={occupancyStart} onChange={e=>setOccupancyStart(e.target.value)}>{halfHours.slice(0,-1).map(t=><option key={t}>{t}</option>)}</select></label><label>End time<select value={occupancyEnd} onChange={e=>setOccupancyEnd(e.target.value)}>{halfHours.slice(1).map(t=><option key={t}>{t}</option>)}</select></label></div>}
+              {occupancies.map(o=><p key={o.id}>{new Date(o.startsAt).toLocaleString("en-GB",{timeZone:"Europe/Kyiv"})} - {new Date(o.endsAt).toLocaleString("en-GB",{timeZone:"Europe/Kyiv"})} <button type="button" disabled={busy} onClick={()=>void guarded(async()=>{await apiRequest("/admin/workspaces/"+selected.id+"/occupancies/"+o.id,{method:"DELETE",headers:{"Idempotency-Key":keyFor("cancel:"+o.id)},body:"{}"});keyRef.current=null;await onReload();await loadOccupancies(selected.id);})}>Cancel occupancy</button></p>)}
               <fieldset disabled={busy}>
                 <legend>Change status</legend>
                 {STATUS_OPTIONS.map(o => (
@@ -140,7 +163,7 @@ export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
                 ))}
               </fieldset>
               <div className="form-actions">
-                <button type="button" className="button primary" disabled={busy || target === selected.status} onClick={applyStatus}>{busy ? "Saving…" : "Apply status"}</button>
+                <button type="button" className="button primary" disabled={busy || target === selected.status && target!=="Occupied"} onClick={applyStatus}>{busy ? "Saving…" : "Apply status"}</button>
               </div>
               <div className="form-actions">
                 <button type="button" className="button outline" disabled={busy} onClick={() => setPlacingId(selected.id)}><Move size={16} />{selected.mapPosition ? "Move on map" : "Place on map"}</button>

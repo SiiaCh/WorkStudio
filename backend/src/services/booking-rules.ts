@@ -1,3 +1,4 @@
+import { occupancyInclude } from "./views.js";
 import type { Booking, Workspace } from "../generated/prisma/client.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { AppError } from "../utils/errors.js";
@@ -9,22 +10,23 @@ export function activeWhere(now: Date): Prisma.BookingWhereInput {
   return { OR: [{ status: "CONFIRMED" }, { status: "PENDING_PAYMENT", paymentDeadline: { gt: now } }] };
 }
 export function overlaps(a: Interval, b: Interval) { return a.startsAt < b.endsAt && a.endsAt > b.startsAt; }
-export function blockedReason(workspace: Workspace, interval: Interval, bookings: Booking[], now: Date, ignoreId?: string): string | null {
+export function blockedReason(workspace: Workspace & {occupancies?: Array<{startsAt:Date;endsAt:Date}>}, interval: Interval, bookings: Booking[], now: Date, ignoreId?: string): string | null {
   if (workspace.deletedAt || workspace.status === "UNAVAILABLE") return "WORKSPACE_UNAVAILABLE";
   if (workspace.status === "OCCUPIED" && interval.startsAt <= now && interval.endsAt > now) return "WORKSPACE_OCCUPIED_NOW";
+  if (workspace.occupancies?.some(o => o.endsAt > now && overlaps(o, interval))) return "OCCUPANCY_CONFLICT";
   if (bookings.some(booking => booking.workspaceId === workspace.id && booking.id !== ignoreId &&
     (booking.status === "CONFIRMED" || booking.status === "PENDING_PAYMENT" && booking.paymentDeadline > now) && overlaps(booking, interval))) return "BOOKING_CONFLICT";
   return null;
 }
 export async function conflictSnapshot(tx: Tx, interval: Interval, now: Date) {
   const [workspaces, bookings] = await Promise.all([
-    tx.workspace.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" } }),
+    tx.workspace.findMany({ where: { deletedAt: null }, include: occupancyInclude, orderBy: { name: "asc" } }),
     tx.booking.findMany({ where: { ...activeWhere(now), startsAt: { lt: interval.endsAt }, endsAt: { gt: interval.startsAt } } }),
   ]);
   return { workspaces, bookings };
 }
 export async function checkWorkspace(tx: Tx, workspaceId: string, interval: Interval, now: Date, ignoreId?: string) {
-  const workspace = await tx.workspace.findFirst({ where: { id: workspaceId, deletedAt: null } });
+  const workspace = await tx.workspace.findFirst({ where: { id: workspaceId, deletedAt: null }, include: occupancyInclude });
   if (!workspace) throw new AppError(404, "WORKSPACE_NOT_FOUND", "The workspace does not exist.");
   const bookings = await tx.booking.findMany({ where: {
     workspaceId, ...activeWhere(now), startsAt: { lt: interval.endsAt }, endsAt: { gt: interval.startsAt },

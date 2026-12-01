@@ -1,3 +1,6 @@
+import * as occupancy from "../services/occupancy.js";
+import { intervalShape } from "../validation/bookings.js";
+import { z } from "zod";
 import type { Request, RequestHandler } from "express";
 import * as catalog from "../services/catalog.js";
 import * as status from "../services/workspace-status.js";
@@ -46,3 +49,7 @@ export const affectedBookings: RequestHandler = async (req, res) => {
 export const changeStatus: RequestHandler = async (req, res) => {
   res.json({ data: await status.changeWorkspaceStatus(req.auth!.userId, operationKey(req), resourceId(req), statusSchema.parse(req.body)) });
 };
+
+export const listOccupancy: RequestHandler = async(req,res)=>{res.json({data:await occupancy.listOccupancy(resourceId(req))});};
+export const createOccupancy: RequestHandler = async(req,res)=>{res.status(201).json({data:await occupancy.createOccupancy(req.auth!.userId,operationKey(req),resourceId(req),z.strictObject(intervalShape).parse(req.body))});};
+export const cancelOccupancy: RequestHandler = async(req,res)=>{z.strictObject({}).parse(req.body);res.json({data:await occupancy.cancelOccupancy(req.auth!.userId,operationKey(req),resourceId(req),z.uuid().parse(req.params.occupancyId))});};

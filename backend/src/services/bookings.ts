@@ -1,3 +1,4 @@
+import { bookingHours, hourlyAmount } from "./pricing.js";
 import { prisma } from "../db/prisma.js";
 import { env } from "../config/env.js";
 import { bookingInterval, localParts, localInstant, addDays } from "../config/facility.js";
@@ -11,6 +12,7 @@ import type { BookingStatus, Prisma } from "../generated/prisma/client.js";
 
 async function createOne(tx: Tx, userId: string, input: BookingCreate) {
   const interval = bookingInterval(input);
+  bookingHours(interval);
   await lockWorkspaces(tx, [input.workspaceId]);
   const now = await databaseNow(tx);
   await settleBookings(tx, [input.workspaceId], now);
@@ -20,7 +22,7 @@ async function createOne(tx: Tx, userId: string, input: BookingCreate) {
   const tariff = await selectedTariff(tx, input.tariffId);
   return tx.booking.create({ data: {
     userId, workspaceId: workspace.id, workspaceName: workspace.name, tariffId: tariff.id, tariffName: tariff.name,
-    amount: tariff.price, ...interval, createdAt: now,
+    amount: hourlyAmount(tariff.price,interval), ...interval, createdAt: now,
     paymentDeadline: new Date(now.getTime() + env.BOOKING_HOLD_MINUTES * 60_000),
   }, include: bookingInclude });
 }

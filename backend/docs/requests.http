@@ -304,3 +304,23 @@ GET {{base}}/workspaces/{{workspaceId}}/available-slots?date={{bookingDate}}
 
 ### Available-slots invalid date: 400 VALIDATION_ERROR
 GET {{base}}/workspaces/{{workspaceId}}/available-slots?date=2027-02-30
+
+### Administrator: timed occupancy (new UUID Idempotency-Key per operation)
+POST {{base}}/admin/workspaces/{{workspaceId}}/occupancies
+Authorization: Bearer {{token}}
+Idempotency-Key: {{$guid}}
+Content-Type: application/json
+
+{"date":"2027-01-15","startTime":"10:00","endTime":"11:30"}
+
+### Administrator: active/scheduled occupancy
+GET {{base}}/admin/workspaces/{{workspaceId}}/occupancies
+Authorization: Bearer {{token}}
+
+### Administrator: cancel one occupancy; replace its UUID
+DELETE {{base}}/admin/workspaces/{{workspaceId}}/occupancies/REPLACE_OCCUPANCY_UUID
+Authorization: Bearer {{token}}
+Idempotency-Key: {{$guid}}
+Content-Type: application/json
+
+{}

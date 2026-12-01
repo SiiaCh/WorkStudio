@@ -1,3 +1,4 @@
+import { occupancyInclude } from "./views.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db/prisma.js";
 import { AppError } from "../utils/errors.js";
@@ -10,10 +11,10 @@ function coordinates(position: WorkspaceCreate["mapPosition"]) {
   return position === undefined ? {} : { mapX: position?.x ?? null, mapY: position?.y ?? null };
 }
 export async function listWorkspaces() {
-  return { workspaces: (await prisma.workspace.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" } })).map(workspaceView) };
+  return { workspaces: (await prisma.workspace.findMany({ where: { deletedAt: null }, include: occupancyInclude, orderBy: { name: "asc" } })).map(workspaceView) };
 }
 export async function getWorkspace(id: string) {
-  const workspace = await prisma.workspace.findFirst({ where: { id, deletedAt: null } });
+  const workspace = await prisma.workspace.findFirst({ where: { id, deletedAt: null }, include: occupancyInclude });
   if (!workspace) throw new AppError(404, "WORKSPACE_NOT_FOUND", "The workspace does not exist.");
   return { workspace: workspaceView(workspace) };
 }

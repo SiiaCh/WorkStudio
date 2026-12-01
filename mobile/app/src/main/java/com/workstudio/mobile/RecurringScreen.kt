@@ -129,7 +129,7 @@ internal fun RecurringBookingScreen(
                 when (val list = tariffs) {
                     null -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = WorkColors.Blue)
                     else -> Dropdown(
-                        value = tariff?.let { "${it.name} · ₴${moneyLabel(it.price)} / booking" } ?: "No tariffs",
+                        value = tariff?.let { "${it.name} · ₴${moneyLabel(it.price)} / hour" } ?: "No tariffs",
                         options = list.map { it.id to "${it.name} · ₴${moneyLabel(it.price)}" }, onSelect = { tariffId = it }
                     )
                 }
@@ -173,7 +173,7 @@ internal fun RecurringBookingScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 if (problem != null) Text(problem, color = WorkColors.Red, fontSize = 12.sp)
-                else Text("$count dates in the series" + (tariff?.let { " · ≈ ₴${moneyLabel(it.price)} each" } ?: ""),
+                else Text("$count dates in the series" + (tariff?.let { " · ≈ ₴${moneyLabel(hourlyEstimate(it.price,start,end))} each" } ?: ""),
                     fontSize = 12.sp, color = WorkColors.Muted)
             }
             item {

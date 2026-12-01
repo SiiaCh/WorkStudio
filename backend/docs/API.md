@@ -1,5 +1,7 @@
 # WorkStudio Backend API
 
+Requirements update: [temporary occupancy and hourly-pricing SRS amendment](../../docs/SRS%20amendment%20-%20occupancy%20and%20hourly%20pricing.md). This amendment defines the current pricing and occupancy behavior. Historical saved amounts are preserved.
+
 Base path: `/api`. Except the provider callback described below, requests use UTF-8 JSON (`Content-Type: application/json`). Success envelopes are `{"data":...}`; errors are `{"error":{"code":"...","message":"...","details":...}}`. `details` is optional. Timestamp fields use ISO 8601 UTC; date-only and clock-time inputs use the facility timezone. Currency amounts are decimal strings in responses. All responses use `Cache-Control: no-store`. Local examples use development HTTP on loopback; use HTTPS in deployment.
 
 ## Authentication endpoints
@@ -181,7 +183,7 @@ Use a new disposable email when repeating registration. Avoid sharing terminal o
 ## Booking rules
 
 - Unpaid holds become **CANCELLED** with **PAYMENT_TIMEOUT** when their original deadline is reached. The default hold is 15 minutes, configurable with BOOKING_HOLD_MINUTES. There is no EXPIRED status.
-- Tariffs are fixed positive UAH amounts per occurrence. The selected tariff name and amount are snapshotted at booking creation; later catalog edits do not reprice reservations.
+- Tariffs are positive UAH hourly rates. New occurrences require positive whole-hour durations and save rate ? hours. The selected tariff name and amount are snapshotted at booking creation; later catalog edits do not reprice reservations.
 - Only administrators can edit or cancel bookings. Clients can retrieve only their own bookings and notifications.
 - Facility-local dates and hours are interpreted in the configured IANA timezone; booking instants are stored in UTC.
 - The calendar defaults to the current month and supports explicit date bounds for day, week or month views.
@@ -393,7 +395,7 @@ Rules:
 - A repeatable-read transaction reads workspace status and booking intervals consistently. It selects only the booking start/end fields and never exposes booking IDs, owners, payment data or counts. It does not run lifecycle cleanup or mutate expired records.
 - Responses use Cache-Control: no-store and the same 12,000/minute per-IP polling limit as interval availability. Poll only while the selection screen is active; an availability response is a snapshot, not a guaranteed hold. Booking creation still rechecks atomically and may return 409.
 
-Clients choose any valid start/end pair inside a returned range using the existing booking endpoint. A 30-minute Android selection step is optional UI behavior. This endpoint returns ranges rather than fixed-duration slots or every possible start/end combination. Tariff prices, booking snapshots and LiqPay amounts are unchanged; duration is not a price multiplier.
+Clients choose a valid positive whole-hour start/end pair inside a returned range using the existing booking endpoint. A 30-minute Android selection step is optional UI behavior. This endpoint returns ranges rather than fixed-duration slots or every possible start/end combination. Historical booking snapshots and LiqPay agreed amounts are unchanged; new booking amounts use the hourly rate multiplied by a positive whole-hour duration.
 
 Empty responses retain the same envelope/metadata, with availableRanges=[]:
 
@@ -800,3 +802,23 @@ QA can test with a separate demonstration instance using short SESSION_TTL_MINUT
 Live payments, refunds, automatic status reconciliation/polling, meeting rooms, client analytics, Google integrations and native/email booking notifications remain outside this implementation. Core durable notifications now include PAYMENT_REQUIRES_REVIEW. Email previews do not prove inbox ownership and are for the university demonstration, not real customer verification.
 
 For Render configuration and deployment limitations, see [README](../README.md). Runnable requests are in [requests.http](requests.http).
+
+## Temporary workspace occupancy and hourly pricing
+
+All occupancy endpoints require an active Administrator Bearer session. POST and DELETE require a UUID Idempotency-Key. DELETE sends an empty JSON object. No client booking or payment is created.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | /api/admin/workspaces/:id/occupancies | 200 data.occupancies: uncancelled intervals ending in the future, ordered by start |
+| POST | /api/admin/workspaces/:id/occupancies | 201 data.occupancy; body date/startTime/endTime |
+| DELETE | /api/admin/workspaces/:id/occupancies/:occupancyId | 200 data.occupancy with cancelledAt; only the interval on that workspace is cancelled |
+
+Example POST body: {"date":"2027-01-15","startTime":"10:00","endTime":"11:30"}. An occupancy contains id, workspaceId, UTC startsAt/endsAt, createdAt and nullable cancelledAt. Dates use the configured facility timezone (Europe/Kyiv by default). Times must be 30-minute aligned, future, positive and inside configured opening hours (default 08:00-22:00). GET excludes ended intervals immediately. A past end is expiry; there is no separate stored expiry status or payment deadline.
+
+Creation locks the workspace and checks bookings, active payment holds and occupancy. Database guards enforce booking/occupancy cross-table conflicts; an exclusion constraint also protects occupancy overlaps. Concurrent overlapping requests have at most one winner. Cancellation uses the same workspace lock. Both writes use the existing idempotency/audit transaction. A 400 INVALID_OCCUPANCY_INTERVAL indicates time-step validation; other interval/opening-hours errors retain existing codes. 401/403 deny anonymous/non-admin requests; 404 WORKSPACE_NOT_FOUND or OCCUPANCY_NOT_FOUND handles missing resources; 409 OCCUPANCY_CONFLICT/BOOKING_CONFLICT handles conflicts; 503 RESOURCE_BUSY is retryable using the same key.
+
+The catalog derives Occupied for an interval including now. Availability and available-slots also check future occupancy intervals; booking and recurring conflict checks use the same source. Public responses expose no occupancy actor/customer data. Expiry requires no worker tick. Free does not cancel an interval; use DELETE. Unavailable remains an independent override. Legacy indefinite Occupied status writes remain backward compatible; the updated map uses timed occupancy instead.
+
+For new reservations, amount = current selected tariff.price * durationHours. Duration must be a positive whole number of hours. Fractional duration returns 400 INVALID_BOOKING_DURATION for single and recurring requests (including preview). Starts need not be aligned to whole clock hours. Recurring totals sum occurrence amounts. Clients must not send amount, currency, unit or payment status. Tariff CRUD remains name/price plus version for updates, and labels now mean UAH/hour. Existing booking/payment snapshots are not migrated or recalculated; existing unpaid fractional-duration bookings can still be paid at their saved amount. Administrator replacement intervals must be whole-hour but retain the saved price. LiqPay initiation and callbacks are unchanged and use saved amounts.
+
+QA: run npm test to migrate a fresh isolated database and exercise occupancy races, expiry/cancellation, recurring conflicts, hourly amounts and signed checkout data. Never seed shared Neon for verification. Shared deployments require manual npm run db:migrate before the new application starts. Update web/Android together and manually check map expiry/refresh, an occupancy ending on a half hour, fractional-duration errors and historical checkout amounts.

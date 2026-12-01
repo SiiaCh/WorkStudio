@@ -75,6 +75,14 @@ describe("LiqPay test checkout and callbacks (offline fixtures)", { concurrency:
     const data = "eyJwdWJsaWNfa2V5IjoiaTAwMDAwMDAwIiwidmVyc2lvbiI6NywiYWN0aW9uIjoicGF5IiwiYW1vdW50IjoiMyIsImN1cnJlbmN5IjoiVUFIIiwiZGVzY3JpcHRpb24iOiJ0ZXN0Iiwib3JkZXJfaWQiOiIwMDAwMDEifQ==";
     assert.equal(signLiqPay(data, "a4825234f4bae72a0be04eafe9e8e2bada209255"), "0adgJ8F2Ds5HCVkcz4AlmdLMRoIJf7IxsL3QmeFRz/s=");
   });
+  test("hourly two-hour booking sends its immutable amount to LiqPay",async()=>{
+    const old=await createBooking();
+    const b=(await ok("/bookings",{token:owner,method:"POST",body:{workspaceId:old.workspaceId,tariffId:old.tariffId,date,startTime:"12:00",endTime:"14:00",confirm:true}},201)).booking;
+    assert.equal(b.amount,"300.50");
+    const response=await initiate(b.id);assert.equal(response.status,200);
+    const checkout=response.body.data.checkout;
+    assert.equal(JSON.parse(Buffer.from(checkout.fields.data,"base64").toString()).amount,"300.50");
+  });
   test("checkout uses the snapshotted amount, unique attempt reference, HTTPS callback and original deadline", async () => {
     const b = await createBooking(), first = await attempt(b);
     await prisma.tariff.update({ where: { id: b.tariffId }, data: { price: "999.99" } });

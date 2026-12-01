@@ -40,4 +40,9 @@ class BookingValidationTest {
         assertNotNull(BookingValidation.message("2026-11-17", "25:00", "11:00", now))
         assertNotNull(BookingValidation.message("2026-11-17", "10:00", "xx", now))
     }
+    @Test fun hourlyPricingAndFractionalRejection() {
+        assertNotNull(BookingValidation.message("2026-11-17","10:00","11:30",now))
+        assertNull(BookingValidation.message("2026-11-17","10:30","12:30",now))
+        assertEquals("200",hourlyEstimate("100","10:30","12:30"))
+    }
 }

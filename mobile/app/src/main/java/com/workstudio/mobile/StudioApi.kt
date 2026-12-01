@@ -75,7 +75,7 @@ internal fun Throwable.userMessage(): String = when (this) {
         "UNAUTHENTICATED" -> "Your session has expired. Please sign in again."
         "FORBIDDEN" -> "This action is not available for your role."
         "EMAIL_NOT_VERIFIED" -> "Confirm your email in Profile before booking."
-        "BOOKING_CONFLICT", "WORKSPACE_OCCUPIED_NOW", "WORKSPACE_UNAVAILABLE" ->
+        "OCCUPANCY_CONFLICT", "BOOKING_CONFLICT", "WORKSPACE_OCCUPIED_NOW", "WORKSPACE_UNAVAILABLE" ->
             "This workspace was just booked for the selected time. Choose another workspace or time."
         "OUTSIDE_OPENING_HOURS" -> "The coworking is closed at the selected time. Choose a time within opening hours."
         "INVALID_INTERVAL", "INVALID_LOCAL_TIME" -> "The end time must be later than the start time."

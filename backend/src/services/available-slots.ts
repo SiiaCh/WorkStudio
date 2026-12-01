@@ -1,3 +1,5 @@
+import { workspaceView } from "./views.js";
+import { occupancyInclude } from "./views.js";
 import { prisma } from "../db/prisma.js";
 import { facility, localParts, openingBounds, weekday, weekdayNames } from "../config/facility.js";
 import { AppError } from "../utils/errors.js";
@@ -34,12 +36,12 @@ export async function availableSlots(workspaceId: string, date: string) {
   if (date < today) throw new AppError(400, "DATE_IN_PAST", "Choose today or a future availability date.");
   return prisma.$transaction(async tx => {
     const workspace = await tx.workspace.findFirst({
-      where: { id: workspaceId, deletedAt: null }, select: { id: true, status: true },
+      where: { id: workspaceId, deletedAt: null }, include: occupancyInclude,
     });
     if (!workspace) throw new AppError(404, "WORKSPACE_NOT_FOUND", "The workspace does not exist.");
     const openingHours = facility.openingHours[weekdayNames[weekday(date)]!];
     const base = {
-      workspaceId: workspace.id, workspaceStatus: workspace.status, date, timeZone: facility.timeZone,
+      workspaceId: workspace.id, workspaceStatus: workspaceView(workspace).status, date, timeZone: facility.timeZone,
       openingHours, asOf: now, recommendedPollIntervalMs: 1000,
     };
     const empty = (unavailableReason: string, message: string) => ({
@@ -57,7 +59,7 @@ export async function availableSlots(workspaceId: string, date: string) {
       where: { workspaceId, ...activeWhere(now), startsAt: { lt: bounds.endsAt }, endsAt: { gt: startsAt } },
       select: { startsAt: true, endsAt: true },
     });
-    const availableRanges = subtractBookings({ startsAt, endsAt: bounds.endsAt }, bookings);
+    const availableRanges = subtractBookings({ startsAt, endsAt: bounds.endsAt }, [...bookings,...workspace.occupancies.filter(o=>o.endsAt>now)]);
     return {
       ...base, availableRanges, unavailableReason: availableRanges.length ? null : "NO_AVAILABLE_RANGES",
       message: availableRanges.length ? null : "No bookable time ranges remain on the selected date.",

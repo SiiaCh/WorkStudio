@@ -26,3 +26,7 @@ adminCatalogRouter.get("/tariffs", controller.tariffs);
 adminCatalogRouter.post("/tariffs", controller.createTariff);
 adminCatalogRouter.patch("/tariffs/:id", controller.updateTariff);
 adminCatalogRouter.delete("/tariffs/:id", controller.deleteTariff);
+
+adminCatalogRouter.get("/workspaces/:id/occupancies",controller.listOccupancy);
+adminCatalogRouter.post("/workspaces/:id/occupancies",controller.createOccupancy);
+adminCatalogRouter.delete("/workspaces/:id/occupancies/:occupancyId",controller.cancelOccupancy);

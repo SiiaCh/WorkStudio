@@ -42,7 +42,7 @@ internal data class WorkspaceSlots(
     val openingHours: OpeningHours?
 )
 
-/** Tariff price is a fixed UAH amount per booking (not per hour). */
+/** Tariff price is the UAH amount per hour; saved booking amounts remain authoritative. */
 internal data class Tariff(val id: String, val name: String, val price: String, val currency: String)
 
 internal data class Booking(
