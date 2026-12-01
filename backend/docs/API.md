@@ -1,7 +1,5 @@
 # WorkStudio Backend API
 
-Requirements update: [temporary occupancy and hourly-pricing SRS amendment](../../docs/SRS%20amendment%20-%20occupancy%20and%20hourly%20pricing.md). This amendment defines the current pricing and occupancy behavior. Historical saved amounts are preserved.
-
 Base path: `/api`. Except the provider callback described below, requests use UTF-8 JSON (`Content-Type: application/json`). Success envelopes are `{"data":...}`; errors are `{"error":{"code":"...","message":"...","details":...}}`. `details` is optional. Timestamp fields use ISO 8601 UTC; date-only and clock-time inputs use the facility timezone. Currency amounts are decimal strings in responses. All responses use `Cache-Control: no-store`. Local examples use development HTTP on loopback; use HTTPS in deployment.
 
 ## Authentication endpoints

@@ -45,3 +45,18 @@ test('uncertain LiqPay retries reuse a key; a newly failed attempt rotates it on
  const retry=checkoutKey(saved,'booking','failed-1');assert.notEqual(retry,first);assert.equal(checkoutKey(saved,'booking','failed-1'),retry);assert.equal(checkoutKey(saved,'booking'),retry);
  assert.notEqual(checkoutKey(saved,'booking','failed-2'),retry);
 });
+
+const {occupancyState,occupancyLabel}=await load('occupancy.ts');
+test('occupancy is scheduled before start, active at start and ended at end or cancellation',()=>{
+ const o={id:'o',startsAt:'2027-01-15T08:00:00Z',endsAt:'2027-01-15T09:30:00Z'};
+ assert.equal(occupancyState(o,Date.parse('2027-01-15T07:59:59Z')),'scheduled');
+ assert.equal(occupancyState(o,Date.parse(o.startsAt)),'active');
+ assert.equal(occupancyState(o,Date.parse(o.endsAt)),'ended');
+ assert.equal(occupancyState({...o,cancelledAt:o.startsAt},Date.parse(o.startsAt)),'ended');
+ const reloaded=JSON.parse(JSON.stringify(o));assert.equal(occupancyState(reloaded,Date.parse('2027-01-15T07:00:00Z')),'scheduled');
+});
+test('occupancy cards format Kyiv date, time and duration including DST',()=>{
+ const label=occupancyLabel({id:'o',startsAt:'2027-01-15T08:00:00Z',endsAt:'2027-01-15T09:30:00Z'});
+ assert.equal(label.time,'10:00 - 11:30');assert.equal(label.duration.trim(),'1h 30m');assert.match(label.date,/15 Jan 2027/);
+ assert.equal(occupancyLabel({id:'s',startsAt:'2027-06-15T07:00:00Z',endsAt:'2027-06-15T08:00:00Z'}).time,'10:00 - 11:00');
+});

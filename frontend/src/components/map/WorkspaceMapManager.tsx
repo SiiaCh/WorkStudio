@@ -1,6 +1,7 @@
+import { occupancyState, occupancyLabel, type Occupancy } from "../../services/occupancy";
 import { facilityNow } from "../../services/facility";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MapPinOff, Move, RefreshCw } from "lucide-react";
+import { CalendarDays, MapPinOff, Move, RefreshCw } from "lucide-react";
 import type { Workspace, WorkspaceStatus } from "../../types";
 import { apiRequest } from "../../services/api";
 import {
@@ -14,20 +15,30 @@ type Props = { workspaces: Workspace[]; onReload: () => Promise<void> };
 type Pending = { workspace: Workspace; affected: AffectedBooking[] } | null;
 
 export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
+  const [now,setNow]=useState(Date.now());
+  const reloadRef=useRef(onReload);reloadRef.current=onReload;
+  useEffect(()=>{
+    const refresh=()=>{setNow(Date.now());if(!document.hidden)void reloadRef.current().catch(()=>{});};
+    const timer=window.setInterval(refresh,30000);
+    window.addEventListener("focus",refresh);document.addEventListener("visibilitychange",refresh);
+    return()=>{window.clearInterval(timer);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);};
+  },[]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  type Occupancy={id:string;startsAt:string;endsAt:string};
+
   const [occupancies,setOccupancies]=useState<Occupancy[]>([]);
   const [occupancyDate,setOccupancyDate]=useState(facilityNow().date);
+  const [dateText,setDateText]=useState(()=>facilityNow().date.split("-").reverse().join("/"));
   const [occupancyStart,setOccupancyStart]=useState("10:00");
   const [occupancyEnd,setOccupancyEnd]=useState("11:00");
   const halfHours=Array.from({length:29},(_,i)=>String(8+Math.floor(i/2)).padStart(2,"0")+":"+(i%2?"30":"00"));
   async function loadOccupancies(id:string){const r=await apiRequest<{occupancies:Occupancy[]}>("/admin/workspaces/"+id+"/occupancies");setOccupancies(r.occupancies);}
-  useEffect(()=>{setOccupancies([]);if(!selectedId)return;let active=true;apiRequest<{occupancies:Occupancy[]}>("/admin/workspaces/"+selectedId+"/occupancies").then(r=>{if(active)setOccupancies(r.occupancies);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[selectedId,workspaces]);
+  useEffect(()=>{setOccupancies([]);},[selectedId]);
+  useEffect(()=>{if(!selectedId)return;let active=true;apiRequest<{occupancies:Occupancy[]}>("/admin/workspaces/"+selectedId+"/occupancies").then(r=>{if(active)setOccupancies(r.occupancies);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[selectedId,workspaces]);
 
   useEffect(()=>{
     const next=occupancies.flatMap(o=>[Date.parse(o.startsAt),Date.parse(o.endsAt)]).filter(t=>t>Date.now()).sort((a,b)=>a-b)[0];
     if(!next||!selectedId)return;
-    const timer=window.setTimeout(()=>{void onReload().then(()=>loadOccupancies(selectedId)).catch(e=>setError(e.message));},Math.min(next-Date.now()+100,2147483647));
+    const timer=window.setTimeout(()=>{setNow(Date.now());void onReload().then(()=>loadOccupancies(selectedId)).catch(e=>setError(e.message));},Math.min(next-Date.now()+100,2147483647));
     return()=>window.clearTimeout(timer);
   },[occupancies,selectedId,onReload]);
   const [placingId, setPlacingId] = useState<string | null>(null);
@@ -49,7 +60,7 @@ export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
   const visible = useMemo(() => filterWorkspaces(workspaces, query, filter), [workspaces, query, filter]);
   const visibleIds = useMemo(() => new Set(visible.map(w => w.id)), [visible]);
 
-  useEffect(() => { if (selected) setTarget(selected.status); }, [selected?.id, selected?.status, selected?.version]);
+  useEffect(() => { if (selected) setTarget(selected.status); }, [selected?.id, selected?.status]);
   useEffect(() => { if (selectedId && !selected) setSelectedId(null); }, [selectedId, selected]);
 
   async function guarded(action: () => Promise<void>) {
@@ -69,9 +80,13 @@ export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
     if (!selected || target === selected.status && target!=="Occupied") return;
     void guarded(async () => {
       if(target==="Occupied") {
-        const body={date:occupancyDate,startTime:occupancyStart,endTime:occupancyEnd};
+        const match=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dateText);
+        const iso=match?match[3]+"-"+match[2]+"-"+match[1]:"";
+        const parsed=new Date(iso+"T00:00:00Z");
+        if(!match||!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==iso)throw new Error("Enter a valid date in DD/MM/YYYY format.");
+        const body={date:iso,startTime:occupancyStart,endTime:occupancyEnd};
         await apiRequest("/admin/workspaces/"+selected.id+"/occupancies",{method:"POST",headers:{"Idempotency-Key":keyFor(JSON.stringify({id:selected.id,...body}))},body:JSON.stringify(body)});
-        keyRef.current=null;await onReload();await loadOccupancies(selected.id);setInfo("Temporary occupancy saved.");return;
+        keyRef.current=null;await onReload();await loadOccupancies(selected.id);setInfo("Occupancy saved. Future intervals are scheduled; the desk becomes Occupied when the interval starts.");return;
       }
       if (target === "Unavailable") {
         const affected = await fetchAffectedBookings(apiRequest, selected.id);
@@ -151,9 +166,12 @@ export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
             <div className="panel ws-details">
               <h3>{selected.name}</h3>
               <p className="muted">{selected.type} · {selected.zone}</p>
-              <p><span className={`status status-${selected.status.toLowerCase()}`}>{statusLabel(selected.status)}</span></p>
-              {target==="Occupied"&&<div className="form-grid" aria-label="Temporary occupancy interval"><label>Date<input type="date" min={facilityNow().date} value={occupancyDate} onChange={e=>setOccupancyDate(e.target.value)}/></label><label>Start time<select value={occupancyStart} onChange={e=>setOccupancyStart(e.target.value)}>{halfHours.slice(0,-1).map(t=><option key={t}>{t}</option>)}</select></label><label>End time<select value={occupancyEnd} onChange={e=>setOccupancyEnd(e.target.value)}>{halfHours.slice(1).map(t=><option key={t}>{t}</option>)}</select></label></div>}
-              {occupancies.map(o=><p key={o.id}>{new Date(o.startsAt).toLocaleString("en-GB",{timeZone:"Europe/Kyiv"})} - {new Date(o.endsAt).toLocaleString("en-GB",{timeZone:"Europe/Kyiv"})} <button type="button" disabled={busy} onClick={()=>void guarded(async()=>{await apiRequest("/admin/workspaces/"+selected.id+"/occupancies/"+o.id,{method:"DELETE",headers:{"Idempotency-Key":keyFor("cancel:"+o.id)},body:"{}"});keyRef.current=null;await onReload();await loadOccupancies(selected.id);})}>Cancel occupancy</button></p>)}
+              <div className="ws-current-status"><span className="muted">Current status</span><span className={"status status-"+selected.status.toLowerCase()}>{statusLabel(selected.status)}</span>{occupancies.some(o=>occupancyState(o,now)==="scheduled")&&<span className="ws-scheduled-badge">Scheduled occupancy</span>}</div>
+              {target==="Occupied"&&<div className="ws-occupancy-form" aria-label="Temporary occupancy interval"><label>Date (DD/MM/YYYY)<span className="ws-date-field"><input type="text" inputMode="numeric" placeholder="DD/MM/YYYY" maxLength={10} value={dateText} onChange={e=>setDateText(e.target.value)} aria-label="Occupancy date, day/month/year"/><span className="ws-date-calendar"><CalendarDays size={18}/><input type="date" lang="uk-UA" aria-label="Open occupancy calendar" min={facilityNow().date} value={occupancyDate} onChange={e=>{setOccupancyDate(e.target.value);setDateText(e.target.value.split("-").reverse().join("/"));}}/></span></span></label><label>Start time<select value={occupancyStart} onChange={e=>setOccupancyStart(e.target.value)}>{halfHours.slice(0,-1).map(t=><option key={t}>{t}</option>)}</select></label><label>End time<select value={occupancyEnd} onChange={e=>setOccupancyEnd(e.target.value)}>{halfHours.slice(1).map(t=><option key={t}>{t}</option>)}</select></label></div>}
+              <section className="ws-occupancy-list" aria-label="Saved occupancy"><div className="ws-section-title"><h4>Occupancy schedule</h4><small>Europe/Kyiv</small></div>
+                {occupancies.filter(o=>occupancyState(o,now)!=="ended").map(o=>{const label=occupancyLabel(o);const active=occupancyState(o,now)==="active";return <article key={o.id} className={"ws-occupancy-card"+(active?" is-active":"")}><div className="ws-section-title"><strong>{label.date}</strong><span className="ws-scheduled-badge">{active?"Active now":"Scheduled"}</span></div><div className="ws-occupancy-time">{label.time}<span>{label.duration.trim()}</span></div><button className="button outline ws-cancel" type="button" disabled={busy} onClick={()=>void guarded(async()=>{await apiRequest("/admin/workspaces/"+selected.id+"/occupancies/"+o.id,{method:"DELETE",headers:{"Idempotency-Key":keyFor("cancel:"+o.id)},body:"{}"});keyRef.current=null;await onReload();await loadOccupancies(selected.id);setInfo("Occupancy cancelled. The remaining interval is released.");})}>Cancel occupancy</button></article>;})}
+                {!occupancies.some(o=>occupancyState(o,now)!=="ended")&&<p className="muted ws-empty-schedule">No active or scheduled occupancy.</p>}
+              </section>
               <fieldset disabled={busy}>
                 <legend>Change status</legend>
                 {STATUS_OPTIONS.map(o => (
