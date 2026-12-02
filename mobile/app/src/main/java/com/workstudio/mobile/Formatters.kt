@@ -191,6 +191,23 @@ internal enum class HistoryPeriod(val label: String) {
     }
 }
 
+// ---------- profile form ----------
+
+internal object ProfileValidation {
+    private val phonePattern = Regex("""^\+?[0-9(][0-9 ()-]{6,18}[0-9]$""")
+
+    /** Name rules match registration; phone is optional (digits, spaces, (), -, leading +). */
+    fun message(name: String, phone: String): String? = when {
+        name.isBlank() -> "Enter your name."
+        name.trim().length > 100 -> "Name must be at most 100 characters."
+        phone.isNotBlank() && !phonePattern.matches(phone.trim()) -> "Enter a valid phone number, e.g. +380 67 123 45 67."
+        else -> null
+    }
+
+    fun initials(name: String): String =
+        name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
+}
+
 /** Case-insensitive search inside the loaded history page. */
 internal fun Booking.matches(query: String): Boolean {
     val q = query.trim()

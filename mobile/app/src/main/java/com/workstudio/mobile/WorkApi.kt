@@ -34,6 +34,15 @@ internal object WorkApi {
 
     suspend fun me(token: String): UserProfile = io { StudioApi.get("/auth/me", token).getJSONObject("user").toUser() }
 
+    /**
+     * Saves editable profile fields. Contract for the backend: PATCH /auth/me {name, phone} -> {user}.
+     * The deployed server may not support it yet (404 NOT_FOUND) — the UI reports that honestly.
+     */
+    suspend fun updateProfile(token: String, name: String, phone: String): UserProfile = io {
+        StudioApi.patch("/auth/me", JSONObject().put("name", name).put("phone", phone.ifBlank { JSONObject.NULL }), token)
+            .getJSONObject("user").toUser()
+    }
+
     suspend fun logout(token: String) { io { StudioApi.post("/auth/logout", JSONObject(), token) } }
 
     // ---------- catalog ----------

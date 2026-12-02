@@ -6,7 +6,9 @@ import org.json.JSONObject
 /** Typed views of backend JSON. Parsing is tolerant: missing/null fields never crash the UI. */
 
 internal data class UserProfile(
-    val id: String, val name: String, val email: String, val role: String, val emailVerified: Boolean
+    val id: String, val name: String, val email: String, val role: String, val emailVerified: Boolean,
+    /** Optional contact phone; null while the server does not store it. */
+    val phone: String? = null
 )
 
 internal data class OpeningHours(val open: String, val close: String)
@@ -89,7 +91,8 @@ private fun JSONObject?.openingHours(): OpeningHours? {
 
 internal fun JSONObject.toUser() = UserProfile(
     id = optString("id"), name = optString("name"), email = optString("email"),
-    role = optString("role"), emailVerified = stringOrNull("emailVerifiedAt") != null
+    role = optString("role"), emailVerified = stringOrNull("emailVerifiedAt") != null,
+    phone = stringOrNull("phone")
 )
 
 internal fun JSONObject.toWorkspace() = Workspace(

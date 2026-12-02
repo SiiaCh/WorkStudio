@@ -13,6 +13,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -127,6 +129,28 @@ internal fun MessageBanner(text: String, isError: Boolean = true, onDismiss: (()
 internal fun EmptyState(text: String) {
     Text(text, color = WorkColors.Muted, fontSize = 13.sp, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
+}
+
+/** Refresh action as the familiar circular-arrow icon (design review, Sprint 3). */
+@Composable
+internal fun RefreshButton(onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = WorkColors.Blue) {
+    androidx.compose.material3.IconButton(onClick = onClick, modifier = modifier.semantics { contentDescription = "Refresh" }) {
+        // Standard "circular arrow" refresh glyph.
+        Canvas(Modifier.size(22.dp)) {
+            val scale = size.width / 24f
+            val line = 2.dp.toPx()
+            drawArc(tint, startAngle = -60f, sweepAngle = 300f, useCenter = false,
+                topLeft = Offset(4f * scale, 4f * scale), size = Size(16f * scale, 16f * scale),
+                style = Stroke(width = line, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            val head = androidx.compose.ui.graphics.Path().apply {
+                moveTo(20.5f * scale, 2.5f * scale)
+                lineTo(20.5f * scale, 9f * scale)
+                lineTo(14f * scale, 9f * scale)
+                close()
+            }
+            drawPath(head, tint)
+        }
+    }
 }
 
 /** Bottom-bar icons drawn with Canvas to match Figma without an icon dependency. */

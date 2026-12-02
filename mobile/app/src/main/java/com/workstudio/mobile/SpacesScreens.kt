@@ -62,7 +62,15 @@ internal fun SpacesTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            ScreenTitle("Find a workspace", "Choose a place that works for you")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { ScreenTitle("Find a workspace", "Choose a place that works for you") }
+                RefreshButton(onClick = onRefresh)
+            }
+            // Design review: the weekly booking entry sits at the top, not between the filters and the list.
+            if (onRecurring != null) {
+                Spacer(Modifier.height(10.dp))
+                SecondaryButton("↻  Weekly booking (repeat on chosen days)", onClick = onRecurring)
+            }
             if (isGuest) {
                 Spacer(Modifier.height(6.dp))
                 Surface(color = Color.White, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().border(1.dp, WorkColors.Blue, RoundedCornerShape(8.dp))) {
@@ -106,17 +114,8 @@ internal fun SpacesTab(
                 Spacer(Modifier.height(7.dp))
                 Text(intervalError, color = WorkColors.Red, fontSize = 12.sp)
             }
-            Spacer(Modifier.height(15.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Available workspaces", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = WorkColors.Ink)
-                    Text("Choose a workspace to continue", fontSize = 11.sp, color = WorkColors.Ink)
-                }
-                TextButton(onClick = onRefresh) { Text("Refresh", color = WorkColors.Blue, fontSize = 12.sp) }
-            }
-            if (onRecurring != null && workspaces.isNotEmpty()) {
-                SecondaryButton("↻  Weekly booking (repeat on chosen days)", onClick = onRecurring)
-            }
+            Spacer(Modifier.height(14.dp))
+            Text("Available workspaces", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = WorkColors.Ink)
             if (error.isNotBlank()) Text(error, color = WorkColors.Red, fontSize = 12.sp)
         }
         when {

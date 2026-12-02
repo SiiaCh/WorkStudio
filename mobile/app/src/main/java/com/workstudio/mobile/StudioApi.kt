@@ -28,6 +28,9 @@ internal object StudioApi {
     fun post(path: String, body: JSONObject = JSONObject(), token: String? = null, idempotencyKey: String? = null): JSONObject =
         request("POST", path, token, body, idempotencyKey)
 
+    /** PATCH is supported by Android's HttpURLConnection implementation. */
+    fun patch(path: String, body: JSONObject, token: String? = null): JSONObject = request("PATCH", path, token, body)
+
     fun escape(value: String): String = URLEncoder.encode(value, "UTF-8")
 
     private fun request(method: String, path: String, token: String?, body: JSONObject? = null, key: String? = null): JSONObject {
@@ -92,6 +95,7 @@ internal fun Throwable.userMessage(): String = when (this) {
         "IDEMPOTENCY_KEY_REUSED" -> "Please try the payment again."
         "BOOKING_CHANGED" -> "The booking has changed. Refresh and try again."
         "RESOURCE_BUSY" -> "The server is busy. Try again in a few seconds."
+        "INVALID_BOOKING_DURATION" -> "Choose a whole number of hours (e.g. 10:00–12:00)."
         "RECURRING_CONFLICT" -> "Some dates were taken meanwhile. Nothing was created — check the dates again."
         "RECURRENCE_LIMIT" -> "The series is too long. Shorten the period or choose fewer weekdays."
         "NO_OCCURRENCES" -> "The selected weekdays do not occur in this period."

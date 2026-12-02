@@ -8,6 +8,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
@@ -68,7 +71,7 @@ internal fun BookingsTab(
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { ScreenTitle("My bookings", "Your reservations") }
-            TextButton(onClick = { manualRefresh++ }) { Text("Refresh", color = WorkColors.Blue) }
+            RefreshButton(onClick = { manualRefresh++ })
         }
         Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ModeChip("Calendar", calendarMode, Modifier.weight(1f)) { calendarMode = true }
@@ -144,15 +147,14 @@ private fun BookingCalendar(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CalendarView.entries.forEach { option ->
-                    ModeChip(option.label, option == view, Modifier.weight(1f)) { viewName = option.name }
-                }
-            }
-        }
-        item {
             Surface(color = Color.White, shape = CardShape, modifier = Modifier.fillMaxWidth().border(1.dp, WorkColors.Ink, CardShape)) {
                 Column(Modifier.padding(10.dp)) {
+                    // Design review: Day / Week / Month is a dropdown inside the calendar (Week by default),
+                    // instead of a third row of buttons at the top of the screen.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Calendar view", fontSize = 12.sp, color = WorkColors.Muted, modifier = Modifier.weight(1f).padding(start = 6.dp))
+                        CalendarViewDropdown(view) { viewName = it.name }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(
                             onClick = { selected = shiftPeriod(view, anchor, -1).let { if (it.isBefore(today)) today else it }.toString() },
@@ -226,6 +228,34 @@ private fun BookingCalendar(
             }
             if (dayBookings.isEmpty()) item(key = "e$day") { EmptyState("No bookings on this day.") }
             items(dayBookings, key = { it.id }) { booking -> BookingCard(booking, now, onClick = { onOpen(booking) }) }
+        }
+    }
+}
+
+@Composable
+private fun CalendarViewDropdown(view: CalendarView, onSelect: (CalendarView) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            onClick = { expanded = true }, shape = RoundedCornerShapeTariff, color = Color.White,
+            border = BorderStroke(1.dp, WorkColors.Blue), modifier = Modifier.height(34.dp)
+        ) {
+            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(view.label, color = WorkColors.Blue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("  ▾", color = WorkColors.Blue, fontSize = 13.sp)
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            CalendarView.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Text(if (option == view) "${option.label}  ✓" else option.label,
+                            color = if (option == view) WorkColors.Blue else WorkColors.Ink,
+                            fontWeight = if (option == view) FontWeight.Bold else FontWeight.Normal)
+                    },
+                    onClick = { onSelect(option); expanded = false }
+                )
+            }
         }
     }
 }
@@ -530,7 +560,7 @@ private fun TariffCard(tariff: Tariff, featured: Boolean, selectable: Boolean, o
                     modifier = Modifier.padding(bottom = 5.dp))
             }
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = if (featured) Color.LightGray else Color(0xFFDDDDDD))
-            Text("Fixed price for the selected time", color = if (featured) Color.White else Color.Gray, fontSize = 11.sp,
+            Text("Total = hourly rate × booking hours",color = if (featured) Color.White else Color.Gray, fontSize = 11.sp,
                 modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             Spacer(Modifier.height(10.dp))
             SecondaryButton("Select tariff", onClick = onSelect, enabled = selectable, color = WorkColors.TariffGreen)
@@ -558,22 +588,62 @@ internal fun ProfileTab(token: String, onError: (Exception) -> Unit, onLogout: (
         catch (e: Exception) { onError(e) }
     }
 
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        ScreenTitle("My profile")
-        Spacer(Modifier.height(20.dp))
+    // Editable copies of the profile fields (design review: profile as a form with "Save changes").
+    var name by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var saveMessage by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    LaunchedEffect(user) {
+        user?.let { name = it.name; phone = it.phone.orEmpty() }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        ScreenTitle("My profile", "Your personal details")
+        Spacer(Modifier.height(18.dp))
         val profile = user
         if (profile == null) {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = WorkColors.Blue)
         } else {
-            Surface(color = Color.White, shape = CardShape, modifier = Modifier.fillMaxWidth().border(1.dp, WorkColors.Ink, CardShape)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(profile.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = WorkColors.Ink)
-                    Text(profile.email, fontSize = 13.sp, color = WorkColors.Ink)
-                    Text("Role: client", fontSize = 12.sp, color = WorkColors.Muted)
-                    Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(64.dp).background(WorkColors.Blue, CircleShape), contentAlignment = Alignment.Center) {
+                    Text(ProfileValidation.initials(profile.name), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(profile.name, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = WorkColors.Ink)
                     if (profile.emailVerified) StatusPill("✓ Email verified", WorkColors.LightGreen, WorkColors.DarkGreen)
                     else StatusPill("Email not verified", WorkColors.LightRed, WorkColors.Red)
                 }
+            }
+            Spacer(Modifier.height(20.dp))
+            val problem = ProfileValidation.message(name, phone)
+            val changed = name.trim() != profile.name || phone.trim() != profile.phone.orEmpty()
+            ProfileField("Full name", name, onChange = { name = it; saveMessage = null })
+            ProfileField("Email", profile.email, enabled = false,
+                hint = "Used to sign in; it cannot be changed here.")
+            ProfileField("Phone number", phone, onChange = { phone = it; saveMessage = null },
+                placeholder = "+380 67 123 45 67", keyboard = KeyboardType.Phone)
+            if (changed && problem != null) Text(problem, color = WorkColors.Red, fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+            PrimaryButton("Save changes", enabled = changed && problem == null && !busy, loading = busy, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        user = WorkApi.updateProfile(token, name.trim(), phone.trim())
+                        saveMessage = "Changes saved." to false
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        saveMessage = when {
+                            e.isUnauthenticated -> { onError(e); null }
+                            e is StudioApi.ApiException && (e.status == 404 || e.status == 405) ->
+                                "Saving the profile is not available on the server yet." to true
+                            else -> e.userMessage() to true
+                        }
+                    } finally { busy = false }
+                }
+            })
+            saveMessage?.let { (text, isError) ->
+                Text(text, fontSize = 12.sp, color = if (isError) WorkColors.Red else WorkColors.DarkGreen,
+                    modifier = Modifier.padding(top = 6.dp))
             }
             if (!profile.emailVerified) {
                 Spacer(Modifier.height(10.dp))
@@ -601,7 +671,28 @@ internal fun ProfileTab(token: String, onError: (Exception) -> Unit, onLogout: (
                 if (info.isNotBlank()) Text(info, fontSize = 12.sp, color = WorkColors.DarkGreen)
             }
         }
-        Spacer(Modifier.weight(1f))
-        PrimaryButton("Log out", onClick = onLogout)
+        Spacer(Modifier.height(28.dp))
+        // Destructive action in red, at the bottom.
+        Button(
+            onClick = onLogout, shape = ButtonShape, modifier = Modifier.fillMaxWidth().height(48.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = WorkColors.Red, contentColor = Color.White)
+        ) { Text("Log out", fontWeight = FontWeight.Bold) }
     }
+}
+
+@Composable
+private fun ProfileField(
+    label: String, value: String, onChange: (String) -> Unit = {}, enabled: Boolean = true,
+    placeholder: String? = null, hint: String? = null, keyboard: KeyboardType = KeyboardType.Text
+) {
+    Text(label, fontWeight = FontWeight.Bold, color = WorkColors.Ink, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+    OutlinedTextField(
+        value = value, onValueChange = onChange, enabled = enabled, singleLine = true,
+        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShapeTariff,
+        placeholder = placeholder?.let { { Text(it, fontSize = 13.sp) } },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        textStyle = TextStyle(fontSize = 14.sp)
+    )
+    if (hint != null) Text(hint, fontSize = 11.sp, color = WorkColors.Muted, modifier = Modifier.padding(top = 2.dp))
+    Spacer(Modifier.height(12.dp))
 }
