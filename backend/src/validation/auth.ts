@@ -12,3 +12,11 @@ export const verificationSchema = z.strictObject({ token: z.string().regex(/^[a-
 export const resendSchema = z.strictObject({ email: emailSchema });
 export type RegistrationInput = z.infer<typeof registrationSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+
+export const profileUpdateSchema = z.strictObject({
+  name: nameSchema,
+  phone: z.string().trim().min(8).max(20)
+    .regex(/^\+?[0-9 ()-]+$/, "Use digits, spaces, parentheses, hyphens and an optional leading +.")
+    .refine(value => /[0-9]/.test(value), "Phone must contain digits.").nullable(),
+});
+export type ProfileUpdateInput = z.infer<typeof profileUpdateSchema>;

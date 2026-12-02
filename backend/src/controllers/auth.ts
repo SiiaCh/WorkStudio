@@ -1,7 +1,7 @@
 import type { RequestHandler } from "express";
-import { registrationSchema, loginSchema, verificationSchema, resendSchema } from "../validation/auth.js";
+import { profileUpdateSchema, registrationSchema, loginSchema, verificationSchema, resendSchema } from "../validation/auth.js";
 import * as auth from "../services/auth.js";
-import { getProfile } from "../services/users.js";
+import { getProfile, updateProfile } from "../services/users.js";
 
 export const register: RequestHandler = async (req, res) => {
   res.status(201).json({ data: await auth.register(registrationSchema.parse(req.body)) });
@@ -24,4 +24,9 @@ export const logout: RequestHandler = async (req, res) => {
 };
 export const profile: RequestHandler = async (req, res) => {
   res.json({ data: { user: await getProfile(req.auth!.userId) } });
+};
+
+export const updateOwnProfile: RequestHandler = async (req, res) => {
+  const input = profileUpdateSchema.parse(req.body);
+  res.json({ data: { user: await updateProfile(req.auth!.userId, input) } });
 };

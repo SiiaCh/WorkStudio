@@ -324,3 +324,21 @@ Idempotency-Key: {{$guid}}
 Content-Type: application/json
 
 {}
+
+### Get own profile (includes nullable phone)
+GET {{base}}/auth/me
+Authorization: Bearer {{token}}
+
+### Update own profile; no email/role/password/userId fields
+PATCH {{base}}/auth/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"name":"Ivan Petrenko","phone":"+380 50 000 00 00"}
+
+### Remove own phone number
+PATCH {{base}}/auth/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"name":"Ivan Petrenko","phone":null}

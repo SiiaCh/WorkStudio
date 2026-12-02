@@ -13,7 +13,8 @@ Base path: `/api`. Except the provider callback described below, requests use UT
 | POST | /api/auth/resend-verification | Public, IP limited | 202 generic confirmation |
 | POST | /api/auth/login | Public, account/IP limited | 200 Bearer token and own profile |
 | POST | /api/auth/logout | Active Bearer token | 200 current session invalidated |
-| GET | /api/auth/me | Active Bearer token | 200 own profile only |
+| GET | /api/auth/me | Active Bearer token | 200 own profile, including nullable phone |
+| PATCH | /api/auth/me | Active Bearer token | 200 updated own profile |
 | GET | /api/admin/session | Active administrator Bearer token | 200 administrator's own profile |
 
 `/api/admin/session` returns the authenticated administrator's own profile. No public user-ID lookup endpoint is exposed. Unverified clients can log in and read their profile, but must confirm their email before creating bookings.
@@ -820,3 +821,43 @@ The catalog derives Occupied for an interval including now. Availability and ava
 For new reservations, amount = current selected tariff.price * durationHours. Duration must be a positive whole number of hours. Fractional duration returns 400 INVALID_BOOKING_DURATION for single and recurring requests (including preview). Starts need not be aligned to whole clock hours. Recurring totals sum occurrence amounts. Clients must not send amount, currency, unit or payment status. Tariff CRUD remains name/price plus version for updates, and labels now mean UAH/hour. Existing booking/payment snapshots are not migrated or recalculated; existing unpaid fractional-duration bookings can still be paid at their saved amount. Administrator replacement intervals must be whole-hour but retain the saved price. LiqPay initiation and callbacks are unchanged and use saved amounts.
 
 QA: run npm test to migrate a fresh isolated database and exercise occupancy races, expiry/cancellation, recurring conflicts, hourly amounts and signed checkout data. Never seed shared Neon for verification. Shared deployments require manual npm run db:migrate before the new application starts. Update web/Android together and manually check map expiry/refresh, an occupancy ending on a half hour, fractional-duration errors and historical checkout amounts.
+
+## Edit own profile
+
+PATCH /api/auth/me requires the same active Bearer session as GET /api/auth/me. Both Client and Administrator accounts can edit their own profile; email verification is not required for profile editing. Identity is taken exclusively from the authenticated session.
+
+Request (both fields are required):
+
+```http
+PATCH /api/auth/me
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+
+{"name":"Ivan Petrenko","phone":"+380 50 000 00 00"}
+```
+
+HTTP 200:
+
+```json
+{"data":{"user":{"id":"USER_UUID","name":"Ivan Petrenko","email":"ivan@example.com","role":"CLIENT","emailVerifiedAt":null,"phone":"+380 50 000 00 00","createdAt":"2026-12-01T10:00:00.000Z"}}}
+```
+
+Name uses registration validation: trimmed, 1-100 characters. Phone is required but nullable; a non-null value is trimmed and must be 8-20 characters using digits, spaces, parentheses, hyphens and an optional leading +, with at least one digit. This is format validation, not phone ownership verification. Send {"name":"Ivan Petrenko","phone":null} to remove the saved phone. Omission is invalid. No other fields are accepted: email, role, password, userId and account verification state cannot be changed here. Unknown fields or invalid values return 400 VALIDATION_ERROR with field details; missing/invalid/expired/revoked sessions return 401 UNAUTHENTICATED. Standard JSON content-type and rate-limit rules still apply. Invalid updates do not partially change the profile.
+
+GET /api/auth/me includes phone, null for accounts without one. Existing fields/endpoints/roles are preserved, including createdAt. The shared safe serializer also adds phone to the authenticated administrator session check and self registration/login responses. No password hashes or private session fields are returned. Existing tokens remain usable; editing does not change email verification or invalidate other sessions. Web and Android should treat phone as optional/nullable when connecting to older deployments.
+
+### Manual migration and Render deployment
+
+Migration: 20261202000000_user_phone. It only adds nullable TEXT User.phone and does not backfill, reprice, delete or recreate accounts. Existing records receive null. No environment variable or new dependency is required.
+
+The existing package script db:migrate is prisma migrate deploy, suitable for production migrations. After reviewing/committing through the team's normal workflow, use the revision containing both code and migration. With backend/ as Render's root directory, retain the existing build command npm ci && npm run build and start command npm start. Before starting the updated backend, run these manually in the intended environment using its configured DATABASE_URL (never paste credentials into documentation):
+
+```sh
+npm run db:status
+npm run db:migrate
+npm run db:status
+```
+
+Use Render's pre-deploy command npm run db:migrate when available, or its Shell/approved release job before manually deploying the reviewed revision. For services rooted at the repository root, prefix commands with cd backend. Adding the column before deployment is backward compatible with the older backend. Do not start the new generated Prisma client before this migration: User queries selecting phone will fail if the column is missing. Do not use migrate dev, migrate reset or db push in production. No production migration/deployment is performed by these repository edits.
+
+After deployment, confirm /api/health, sign in, GET /auth/me and check phone is present/null. Exercise PATCH and null removal with an authorized QA account on an isolated environment before modifying real profiles. npm test creates/migrates/removes only a fresh isolated database and covers profile validation, persistence, ownership, administrator behavior and session expiry/revocation alongside booking/payment regressions.

@@ -11,6 +11,7 @@ authRouter.post("/resend-verification", resendIpLimit, controller.resend);
 authRouter.post("/login", authIpLimit, controller.login);
 authRouter.post("/logout", authenticate, controller.logout);
 authRouter.get("/me", authenticate, controller.profile);
+authRouter.patch("/me", authenticate, controller.updateOwnProfile);
 
 // Stage 1 authorization check only; no future administrator operations.
 export const adminRouter = Router();
