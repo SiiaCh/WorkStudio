@@ -1,7 +1,7 @@
 import { useMemo, useRef } from "react";
 import type { Workspace } from "../../types";
 import { placedWorkspaces, pointToPosition, spreadOverlaps, statusLabel } from "../../services/workspaces";
-
+import FloorPlanBackdrop from "./FloorPlanBackdrop";
 type Props = {
   workspaces: Workspace[];
   selectedId: string | null;
@@ -38,6 +38,7 @@ export default function WorkspaceMap({ workspaces, selectedId, placingId, onSele
         aria-label="Workspace map"
         onClick={e => { if ((e.target as HTMLElement).closest(".ws-marker")) return; place(e.clientX, e.clientY); }}
       >
+        <FloorPlanBackdrop />
         {placed.length === 0 && !placing && <p className="ws-map-empty">No workspaces are placed on the map yet. Pick one from “Not on the map” and place it.</p>}
         {placed.map(w => {
           const p = positions.get(w.id)!;

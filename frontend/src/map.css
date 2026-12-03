@@ -43,3 +43,48 @@
 .ws-details .status-occupied,.ws-counts .status-occupied{background:#fff3df;color:#8a4c10}
 
 .ws-date-field{position:relative;display:block}.ws-date-field>input{padding-right:48px}.ws-date-calendar{position:absolute;right:0;top:0;width:44px;height:44px;display:grid;place-items:center;color:var(--blue-dark)}.ws-date-calendar input[type="date"]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.ws-date-calendar:focus-within{outline:2px solid var(--blue);border-radius:8px}
+
+/* ===== Floor-plan look ===== */
+:root{--plan-wall:#3b3f44;--plan-free:#8fd4ba;--plan-occupied:#f5c98a;--plan-unavailable:#eeaaa6}
+
+.ws-map{border:6px solid var(--plan-wall);border-radius:6px;background-color:#fff;
+  background-image:linear-gradient(#eef1f5 1px,transparent 1px),linear-gradient(90deg,#eef1f5 1px,transparent 1px);
+  background-size:10% 10%}
+
+/* backdrop: rooms, doors, labels */
+.ws-plan-bg{position:absolute;inset:0;pointer-events:none}
+.ws-plan-zone{position:absolute;left:14px;top:10px;font-size:11px;font-weight:600;letter-spacing:.1em;color:#566370}
+.ws-plan-entrance{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);font-size:11px;font-weight:600;letter-spacing:.1em;color:#566370}
+.ws-room{position:absolute;box-sizing:border-box;display:grid;place-items:center;padding:6px;text-align:center;
+  background:#eef1f4;border:5px solid var(--plan-wall);font-size:12px;font-weight:600;color:#3b4651}
+.ws-room-meeting{left:72%;top:56%;width:28%;height:24%;border-right:0}
+.ws-room-kitchen{left:72%;top:80%;width:28%;height:20%;border:0;border-left:5px solid var(--plan-wall)}
+.ws-room-wc{left:0;top:80%;width:18%;height:20%;border-left:0;border-bottom:0}
+.ws-door{position:absolute;background:#fff}
+.ws-door-meeting{left:calc(72% - 2px);top:64%;width:9px;height:34px}
+.ws-door-kitchen{left:80%;top:calc(80% - 2px);width:34px;height:9px}
+.ws-door-wc{left:6%;top:calc(80% - 2px);width:34px;height:9px}
+
+/* desk = colored cell with a table and chairs */
+.ws-marker{min-width:104px;min-height:72px;max-width:140px;padding:4px 8px;border-radius:8px;
+  border:2px solid var(--plan-wall);color:#1c2a22;box-shadow:none;overflow:visible}
+.ws-marker::before{content:"";position:absolute;left:50%;top:50%;width:64%;height:36%;
+  transform:translate(-50%,-50%);background:#fff;border:1.5px solid var(--plan-wall);border-radius:5px}
+.ws-marker::after{content:"";position:absolute;inset:0;pointer-events:none;background:
+  radial-gradient(circle at 35% 16%,#fff 0 4.5px,var(--plan-wall) 5px 6px,transparent 6.5px),
+  radial-gradient(circle at 65% 16%,#fff 0 4.5px,var(--plan-wall) 5px 6px,transparent 6.5px),
+  radial-gradient(circle at 35% 84%,#fff 0 4.5px,var(--plan-wall) 5px 6px,transparent 6.5px),
+  radial-gradient(circle at 65% 84%,#fff 0 4.5px,var(--plan-wall) 5px 6px,transparent 6.5px)}
+.ws-marker-label{position:relative;z-index:1;color:#1c2a22;font-weight:700}
+.ws-marker-available{background:var(--plan-free)}
+.ws-marker-occupied{background:var(--plan-occupied)}
+.ws-marker-unavailable{background:var(--plan-unavailable)}
+.ws-marker.selected{outline:3px solid var(--blue-dark);outline-offset:3px}
+
+/* legend swatches */
+.dot{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--plan-wall);vertical-align:-3px}
+.dot-available{background:var(--plan-free)}
+.dot-occupied{background:var(--plan-occupied)}
+.dot-unavailable{background:var(--plan-unavailable)}
+
+@media(max-width:760px){.ws-marker{min-width:72px;min-height:54px}}
