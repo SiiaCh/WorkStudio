@@ -24,34 +24,12 @@ Base path: `/api`. Except the provider callback described below, requests use UT
 `POST /api/auth/register`:
 
 ```json
-{"name":"QA Client","email":"qa.client@example.com","password":"WorkStudio-example-password!"}
+{"name":"Example Client","email":"qa.client@example.com","password":"WorkStudio-example-password!"}
 ```
 
 Name is required, trimmed, 1-100 characters. Email is trimmed, normalized to lowercase, validated, and limited to 254 characters. Password is at least 8 characters and at most 72 UTF-8 bytes; whitespace is significant. Unknown properties, including `role`, are rejected with 400. No plaintext password/hash is returned.
 
-201 in the selected development preview mode:
-
-```json
-{
-  "data": {
-    "user": {
-      "id": "11111111-1111-4111-8111-111111111111",
-      "name": "QA Client",
-      "email": "qa.client@example.com",
-      "role": "CLIENT",
-      "emailVerifiedAt": null,
-      "createdAt": "2026-10-29T10:00:00.000Z"
-    },
-    "emailDelivery": {
-      "status": "development_preview",
-      "message": "No email was sent. Open this development-only link to verify.",
-      "verificationUrl": "http://127.0.0.1:3000/api/auth/verify-email?token=REPLACE_WITH_64_HEX_CHARACTERS"
-    }
-  }
-}
-```
-
-The example UUID/date are illustrative. SMTP mode returns `accepted_by_smtp` or `failed` with an explanation, never a preview link. A failed email send does not roll back the account; use resend. Duplicate email, including case variants, returns 409 `EMAIL_ALREADY_REGISTERED`. Invalid fields return 400 `VALIDATION_ERROR`.
+Registration returns data.user (id, name, email, role=CLIENT, emailVerifiedAt=null, phone=null, createdAt) and data.emailDelivery. In preview mode, emailDelivery.status is development_preview and verificationUrl contains the confirmation link. No email is delivered in preview mode. SMTP mode returns `accepted_by_smtp` or `failed` with an explanation, never a preview link. A failed email send does not roll back the account; use resend. Duplicate email, including case variants, returns 409 `EMAIL_ALREADY_REGISTERED`. Invalid fields return 400 `VALIDATION_ERROR`.
 
 ## Verify email and resend
 
@@ -147,96 +125,29 @@ Validation error example:
 
 Use error codes as the stable application contract; human-readable validation messages may change with Zod. CORS allows only configured origins and the Content-Type/Authorization/Idempotency-Key headers. Production CORS configuration permits HTTP only for exact localhost/127.0.0.1 hostnames; other origins require HTTPS. Ports are part of the explicit allowlist and no wildcard is supported. CORS is not authentication; Android and non-browser clients still need Bearer tokens.
 
-## PowerShell walkthrough
-
-Run the backend first with the configured database, then execute these requests in a separate PowerShell terminal. These are manual examples, not an automated test suite.
-
-```powershell
-$api = "http://127.0.0.1:3000/api"
-$registrationBody = @{
-  name = "QA Client"
-  email = "qa.client@example.com"
-  password = "WorkStudio-example-password!"
-} | ConvertTo-Json
-$registration = Invoke-RestMethod "$api/auth/register" -Method Post -ContentType "application/json" -Body $registrationBody
-
-# Development preview only: use the returned URL without printing the token.
-$confirmation = Invoke-RestMethod $registration.data.emailDelivery.verificationUrl
-
-$loginBody = @{
-  email = "qa.client@example.com"
-  password = "WorkStudio-example-password!"
-} | ConvertTo-Json
-$login = Invoke-RestMethod "$api/auth/login" -Method Post -ContentType "application/json" -Body $loginBody
-$authHeaders = @{ Authorization = "Bearer " + $login.data.accessToken }
-Invoke-RestMethod "$api/auth/me" -Headers $authHeaders
-# A client should receive HTTP 403 here:
-Invoke-RestMethod "$api/admin/session" -Headers $authHeaders
-Invoke-RestMethod "$api/auth/logout" -Method Post -ContentType "application/json" -Body "{}" -Headers $authHeaders
-# The logged-out token should now receive HTTP 401:
-Invoke-RestMethod "$api/auth/me" -Headers $authHeaders
-```
-
-Use a new disposable email when repeating registration. Avoid sharing terminal output containing tokens, links or private user information.
-
 ## Booking rules
 
 - Unpaid holds become **CANCELLED** with **PAYMENT_TIMEOUT** when their original deadline is reached. The default hold is 15 minutes, configurable with BOOKING_HOLD_MINUTES. There is no EXPIRED status.
-- Tariffs are positive UAH hourly rates. New occurrences require positive whole-hour durations and save rate ? hours. The selected tariff name and amount are snapshotted at booking creation; later catalog edits do not reprice reservations.
+- Tariffs are positive UAH hourly rates. New occurrences require positive whole-hour durations and save rate * hours. The selected tariff name and amount are snapshotted at booking creation; later catalog edits do not reprice reservations.
 - Only administrators can edit or cancel bookings. Clients can retrieve only their own bookings and notifications.
 - Facility-local dates and hours are interpreted in the configured IANA timezone; booking instants are stored in UTC.
 - The calendar defaults to the current month and supports explicit date bounds for day, week or month views.
 
-## Facility configuration and request limits
+## Facility settings
 
-Add or customize these environment variables in the ignored backend/.env:
+The default timezone is Europe/Kyiv and opening hours are 08:00-22:00 daily. The configured weekly schedule may contain closed days (null). Dates/times use the facility timezone; stored timestamps are UTC. Missing or ambiguous local times at DST transitions are rejected.
 
-```dotenv
-FACILITY_TIME_ZONE=Europe/Kyiv
-FACILITY_OPENING_HOURS='{"MON":{"open":"08:00","close":"22:00"},"TUE":{"open":"08:00","close":"22:00"},"WED":{"open":"08:00","close":"22:00"},"THU":{"open":"08:00","close":"22:00"},"FRI":{"open":"08:00","close":"22:00"},"SAT":{"open":"08:00","close":"22:00"},"SUN":{"open":"08:00","close":"22:00"}}'
-BOOKING_HOLD_MINUTES=15
-RESERVATION_SWEEP_INTERVAL_MS=1000
-MAX_RECURRING_OCCURRENCES=366
-AVAILABILITY_SUGGESTION_DAYS=14
-```
+Each open day has one same-day interval; overnight/multiple windows are unsupported. Defaults: unpaid hold 15 minutes; recurring limit 366 occurrences; calendar range at most 366 days; pageSize 1-100. Availability searches the next 14 days for up to three suggestions. Server configuration is described in [README](../README.md) and [.env.example](../.env.example).
 
-Use single quotes around the JSON value in a dotenv file. Define all seven weekdays; use `null` for a closed day. Each open day has one same-day opening interval; overnight/multiple daily opening windows are not supported by the current configuration format. Missing or ambiguous local times around DST transitions are rejected; timestamps are never silently normalized. Opening hours use HH:mm and the facility timezone, not the browser/host timezone.
-
-The sweep interval must be 100-1000 ms. MAX_RECURRING_OCCURRENCES is a configurable request-size safeguard. Calendar queries are limited to a 366-day range; paginated results allow pageSize 1-100. Availability suggestions search the configured number of following days and return at most three matching dates, explicitly reporting the search horizon.
-
-## Data integrity and retention
-
-| Model | Purpose |
-| --- | --- |
-| Workspace | Name/type/location/description, operational status, optional normalized map coordinates, version and logical deletion |
-| Tariff | Name, Decimal(12,2) price, version and logical deletion |
-| Booking | Client/workspace/tariff references, UTC interval, saved names/price, status, immutable hold deadline, cancellation reason, optional series, version |
-| BookingSeries | Client, weekdays (Monday=1 through Sunday=7), date period and local occurrence times |
-| AuditLog | Administrator/action/resource/timestamp/details, with optional idempotency request hash and original result |
-| Notification | Durable client-owned booking/payment event and read timestamp |
-| Payment | Per-booking attempt, saved tariff/amount, MOCK or LIQPAY_TEST references, immutable checkout metadata, result, completion time and client-scoped key |
-| PaymentCallback | Append-only selected verified callback fields/hash and processing disposition; no signed payload or card data |
-
-These models reference User records. Payment attempts reference an existing booking, tariff and client, store the snapshotted amount/currency/provider, and retain immutable completed results and idempotency metadata.
-
-Database safeguards include:
-
-- Case-insensitive unique names among non-deleted workspaces/tariffs, positive prices, interval and map-coordinate checks, foreign keys and query indexes.
-- A PostgreSQL GiST exclusion constraint on workspaceId and the half-open UTC interval `[startsAt, endsAt)`, applying to PENDING_PAYMENT and CONFIRMED. Adjacent bookings are valid; overlapping active rows are rejected even if a writer bypasses the service.
-- A trigger protecting the original tariff/price snapshot, creation time and payment deadline from later mutation. Edits never extend the payment hold.
-- Terminal-status and permitted-transition checks; Cancelled bookings require a reason. Pending-to-Confirmed additionally requires a successful payment before the original deadline.
-- Unique successful payment per booking, immutable completed payment records, and booking/tariff/owner/amount consistency checks.
-- Triggers rejecting audit UPDATE, DELETE and TRUNCATE. No audit mutation endpoint exists. Production database-role/owner privileges still need appropriate operational management; these triggers are not a claim of protection from a database superuser.
-
-Custom exclusion constraints, partial expression indexes and triggers are intentionally recorded in SQL rather than Prisma schema syntax. Preserve them when reviewing future migrations; do not replace migrations with db push.
+## Catalog retention
 
 Deletion is logical: deleted items disappear from the catalog and cannot be selected for new bookings, while foreign keys/history remain intact. Workspace deletion is refused while current/upcoming active bookings exist. Deleting an unused item permits reuse of its name. A tariff referenced by any payment attempt, including a failed attempt, cannot be deleted (409 TARIFF_HAS_PAYMENTS). An existing pending booking can still pay its saved amount after a tariff was logically deleted before any attempt existed; the referenced tariff row is retained.
 
 ## Administrator mutations and concurrency
 
-Every administrator **mutation** also requires `Idempotency-Key: UUID`. Generate a new UUID for each new intended operation. Retrying exactly the same operation with the same key returns the original response without duplicate changes, audit records or notifications. Reusing the key for a different URL/body returns 409 IDEMPOTENCY_KEY_REUSED. Cached results describe the original action; GET the resource again for current status/version.
+Every administrator catalog/booking/occupancy **mutation** also requires `Idempotency-Key: UUID`. Generate a new UUID for each new intended operation. Retrying exactly the same operation with the same key returns the original response without duplicate changes, audit records or notifications. Reusing the key for a different URL/body returns 409 IDEMPOTENCY_KEY_REUSED. Cached results describe the original action; GET the resource again for current status/version.
 
-Administrator updates/deletes/status changes supply the latest `version`. A stale version returns 409 VERSION_CONFLICT and the current version; refresh and retry with a new operation key. Deletion, booking creation/edit/cancel, and Unavailable status changes require explicit confirmation as shown below.
+Catalog and booking updates/deletes/status changes supply the latest `version`; occupancy creation/cancellation uses its dedicated contract below. A stale version returns 409 VERSION_CONFLICT and the current version; refresh and retry with a new operation key. Deletion, booking creation/edit/cancel, and Unavailable status changes require explicit confirmation as shown below.
 
 Workspace rows are locked in UUID order for booking creation, edits, cancellations, status resolution and hold release. Conflict checks, price reads and saves share one transaction, with the exclusion constraint as the final guard. Failed operations leave no partially created booking/series or partially applied status resolution. Lock/contention timeouts return 503 RESOURCE_BUSY with Retry-After; retry administrator operations with their original idempotency key.
 
@@ -278,7 +189,7 @@ All paths below are relative to `/api`.
 | POST | /payments/liqpay/callback | Public provider form endpoint; cryptographically signed test result required |
 | GET | /admin/bookings | Administrator; filtered/paginated list |
 | GET | /admin/bookings/:id | Administrator |
-| POST | /admin/bookings | Administrator, key; selected owner must be an email-verified Client |
+| POST | /admin/bookings | Administrator, key; selected owner must be an existing unblocked Client |
 | PATCH | /admin/bookings/:id | Administrator, key/version/confirmation |
 | POST | /admin/bookings/:id/cancel | Administrator, key/version/confirmation |
 | GET | /notifications | Client, own notifications |
@@ -314,7 +225,7 @@ JSON numeric prices are also accepted when representable with at most two decima
 
 `GET /workspaces/availability?date=2026-11-02&startTime=10:00&endTime=11:00`
 
-date is YYYY-MM-DD in the facility timezone; clock values are HH:mm. Supply both startTime and endTime or neither. If supplying times, date is required. Invalid dates, reversed intervals, past dates and intervals outside configured hours are rejected. A same-day interval that has already ended is reported unavailable.
+date is YYYY-MM-DD in the facility timezone; clock values are HH:mm. Supply both startTime and endTime or neither. If supplying times, date is required. Invalid dates, reversed intervals, past dates and intervals outside configured hours are rejected. A same-day interval starting before the response snapshot is reported unavailable (INTERVAL_IN_PAST).
 
 With date only, the response describes availability at opening time on a future date, or now during today's working hours. After closing or on a closed day it reports no current availability and suggests later dates. A currently blocked interval does not automatically imply the desk is unavailable for the whole day; request another interval.
 
@@ -340,11 +251,11 @@ Response excerpt:
 }
 ```
 
-The real facility object contains all seven weekdays and workspace objects contain their remaining public catalog fields. availableUntil is the start of the next blocking booking or closing time, whichever is earlier; it is null for an unavailable requested interval.
+The real facility object contains all seven weekdays and workspace objects contain their remaining public catalog fields. availableUntil is the start of the next blocking booking/occupancy or closing time, whichever is earlier; it is null for an unavailable requested interval.
 
-UNAVAILABLE blocks every interval until changed. OCCUPIED blocks an interval including the current moment, but permits later free intervals. FREE does not override bookings. Pending Payment bookings block until their payment deadline; Confirmed bookings block their booked intervals. Cancelled/Completed bookings do not. Public responses contain no private client identities or booking references.
+UNAVAILABLE blocks every interval until changed. Legacy manual OCCUPIED blocks the current moment. Timed occupancy blocks every overlapping interval, including future intervals. FREE does not override bookings or scheduled occupancy. Pending Payment bookings block until their payment deadline; Confirmed bookings block their booked intervals. Cancelled/Completed bookings do not. Public responses contain no private client identities or booking references.
 
-The API reads live database state and uses Cache-Control: no-store. Poll this endpoint every second while the selection screen is visible to meet the SRS two-second display target under normal conditions; stop polling when hidden. No WebSocket or UI rendering is implemented. Selecting/previewing a desk **does not reserve it**. Only successful confirmed POST creation creates a hold; always handle a subsequent 409 conflict even if the last availability response was free.
+The API reads live database state and uses Cache-Control: no-store. Poll this endpoint every second while the selection screen is visible to meet the SRS two-second display target under normal conditions; stop polling when hidden. No WebSocket or UI rendering is implemented. Selecting/previewing a desk **does not reserve it**. Only successful booking creation creates a hold; always handle a subsequent 409 conflict even if the last availability response was free.
 
 ## Available time ranges for one workspace
 
@@ -407,95 +318,7 @@ Empty responses retain the same envelope/metadata, with availableRanges=[]:
 
 Errors retain the existing JSON error envelope: 400 VALIDATION_ERROR for missing/invalid/duplicate query fields or malformed UUID/date; 400 DATE_IN_PAST for a past local date; 400 INVALID_LOCAL_TIME for missing/ambiguous configured opening/closing times at a timezone transition; 404 WORKSPACE_NOT_FOUND for unknown or archived workspaces; 429 TOO_MANY_REQUESTS for the polling limit; 500 INTERNAL_ERROR for an unexpected database failure.
 
-### Read-only PowerShell checks
-
-Use a separately prepared **non-production QA dataset** and a local API instance. These commands do not seed data, create bookings, change statuses/settings or initiate payments. Replace every fixture UUID/date using the QA dataset; do not create these scenarios in production just to test this endpoint. Dates below assume the prototype daily 08:00-22:00 hours; adapt expected boundaries to the fixture schedule and choose future dates.
-
-```powershell
-# From backend/, with the local server already running:
-$api = "http://127.0.0.1:3000/api"
-$date = "2026-11-10" # Replace with a future facility-local date when repeating.
-$ids = @{
-  Empty = "REPLACE_WITH_EMPTY_WORKSPACE_UUID"
-  One = "REPLACE_WITH_ONE_BOOKING_WORKSPACE_UUID"
-  Several = "REPLACE_WITH_SEVERAL_BOOKINGS_WORKSPACE_UUID"
-  Adjacent = "REPLACE_WITH_ADJACENT_BOOKINGS_WORKSPACE_UUID"
-  Full = "REPLACE_WITH_FULL_DAY_WORKSPACE_UUID"
-  Unavailable = "REPLACE_WITH_UNAVAILABLE_WORKSPACE_UUID"
-  Archived = "REPLACE_WITH_ARCHIVED_WORKSPACE_UUID"
-  ExpiredHold = "REPLACE_WITH_EXPIRED_HOLD_WORKSPACE_UUID"
-}
-function Get-FreeRanges([string]$id, [string]$day = $date) {
-  (Invoke-RestMethod "$api/workspaces/$id/available-slots?date=$day").data
-}
-
-# 1. No bookings: one range covering all operating hours.
-Get-FreeRanges $ids.Empty | ConvertTo-Json -Depth 6
-
-# 2. One 10:00-11:00 blocking booking: 08:00-10:00, 11:00-22:00.
-Get-FreeRanges $ids.One | ConvertTo-Json -Depth 6
-
-# 3. Blocks 10:00-11:00 and 14:00-16:00: three ranges as in the example.
-Get-FreeRanges $ids.Several | ConvertTo-Json -Depth 6
-
-# 4. Adjacent 10:00-11:00 and 11:00-12:00: no gap at 11:00.
-Get-FreeRanges $ids.Adjacent | ConvertTo-Json -Depth 6
-
-# 5. Full operating interval reserved: [] and NO_AVAILABLE_RANGES.
-Get-FreeRanges $ids.Full | ConvertTo-Json -Depth 6
-
-# 6. UNAVAILABLE: [] and WORKSPACE_UNAVAILABLE.
-Get-FreeRanges $ids.Unavailable | ConvertTo-Json -Depth 6
-
-# 7. Archived: expect HTTP 404 WORKSPACE_NOT_FOUND.
-Get-FreeRanges $ids.Archived
-
-# 8. Today: no range starts in the past. Before opening, use opening time;
-# after closing, expect an empty list. Test OCCUPIED here and on a future day.
-try { $zone = [TimeZoneInfo]::FindSystemTimeZoneById("Europe/Kyiv") }
-catch { $zone = [TimeZoneInfo]::FindSystemTimeZoneById("FLE Standard Time") }
-$today = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $zone).ToString("yyyy-MM-dd")
-Get-FreeRanges $ids.Empty $today | ConvertTo-Json -Depth 6
-
-# 9. Expired unpaid hold as the only booking: full future interval is free,
-# even if its database row still says PENDING_PAYMENT.
-Get-FreeRanges $ids.ExpiredHold | ConvertTo-Json -Depth 6
-
-# 10. A weekday set to null in the QA schedule: [] and FACILITY_CLOSED.
-# Conditional: if no days are closed, do not alter production configuration.
-$closedDate = "2026-11-15" # Replace with a future date closed in the QA schedule.
-Get-FreeRanges $ids.Empty $closedDate | ConvertTo-Json -Depth 6
-
-# 11. Impossible date: expect HTTP 400 VALIDATION_ERROR.
-Get-FreeRanges $ids.Empty "2027-02-30"
-
-# 12. Unknown valid UUID: expect HTTP 404 WORKSPACE_NOT_FOUND.
-Get-FreeRanges ([Guid]::NewGuid().ToString())
-
-# 13. Compare one returned range against the existing interval API.
-$ranges = Get-FreeRanges $ids.Several
-$range = $ranges.availableRanges | Select-Object -First 1
-if ($range) {
-  $query = "date=$date&startTime=$($range.startTime)&endTime=$($range.endTime)"
-  $interval = (Invoke-RestMethod "$api/workspaces/availability?$query").data
-  $interval.workspaces | Where-Object { $_.id -eq $ids.Several } |
-    Select-Object id, status, available, unavailableReason
-}
-
-# 14. Booking/recurring/pricing/payment source and DB contracts remain unchanged:
-# this local Git check should produce no output.
-git diff --name-only -- prisma src/services/bookings.ts src/services/recurring.ts src/services/payments.ts src/services/liqpay.ts src/routes/bookings.ts src/validation/catalog.ts
-# Optional existing protected GET smoke checks on QA ONLY (authentication touches its session).
-# $qaHeaders = @{ Authorization = "Bearer REPLACE_WITH_QA_CLIENT_TOKEN" }
-# Invoke-RestMethod "$api/bookings/history" -Headers $qaHeaders
-# Invoke-RestMethod "$api/bookings/OWN_QA_BOOKING_UUID/payments" -Headers $qaHeaders
-```
-
-The API uses the configured facility timezone; the PowerShell today helper above assumes Europe/Kyiv and falls back to Windows FLE Standard Time when needed. Adjust the helper if the QA facility timezone differs. Successful read checks on pre-existing data do not replace QA tests of booking/payment mutations on an isolated database.
-
-SRS v1.2 discrepancies and proposed separate corrections are tracked in [SRS-DISCREPANCIES.md](SRS-DISCREPANCIES.md).
-
-## Booking and lifecycle examples
+## Bookings and lifecycle
 
 POST /bookings:
 
@@ -507,13 +330,13 @@ POST /bookings:
 
 `paymentStatus` is null before any attempt. `paymentIntegrationAvailable` reports configured LiqPay test checkout or enabled local mock support. `paymentProvider` identifies a saved attempt or the available provider (LIQPAY_TEST preferred when both are enabled). See the payment contracts below.
 
-The owner comes from the authenticated session. Unknown fields such as userId, amount, total, role, paymentStatus or status are rejected. The selected workspace and tariff must still exist in the catalog; the interval must be future, within opening hours and conflict-free. Identity/verification is rechecked in the transaction. Adjacent intervals are allowed.
+The owner comes from the authenticated session. Unknown fields such as userId, amount, total, role, paymentStatus or status are rejected. The selected workspace and tariff must still exist in the catalog; the interval must be future, within opening hours and conflict-free. Client self-service requires email verification. Administrator creation permits an unverified owner. Account eligibility is rechecked under a user-row lock. Adjacent intervals are allowed.
 
-| Transition | Behavior now |
+| Transition | Behavior |
 | --- | --- |
-| New client/admin booking -> PENDING_PAYMENT | Implemented; reserves immediately |
-| PENDING_PAYMENT -> CANCELLED / PAYMENT_TIMEOUT | Implemented; deadline reached, interval released |
-| PENDING_PAYMENT or CONFIRMED -> CANCELLED / ADMINISTRATOR | Implemented administrator action; history retained, notification written |
+| New client/admin booking -> PENDING_PAYMENT | reserves immediately |
+| PENDING_PAYMENT -> CANCELLED / PAYMENT_TIMEOUT | deadline reached, interval released |
+| PENDING_PAYMENT or CONFIRMED -> CANCELLED / ADMINISTRATOR | Administrator action; history retained, notification written |
 | CONFIRMED -> COMPLETED | Lifecycle worker applies this after endsAt and writes a notification |
 | PENDING_PAYMENT -> CONFIRMED | Verified successful LiqPay test callback, or an explicitly enabled non-production mock attempt |
 | CANCELLED or COMPLETED -> active | Forbidden; create a new booking through a new availability check |
@@ -680,7 +503,7 @@ Each recurring occurrence is a separate booking with its own amount/deadline and
 | 409 | BOOKING_CHANGED | Workspace moved during the request; refresh and retry |
 | 503 | RESOURCE_BUSY | Retry the same request/key after Retry-After |
 
-## LiqPay test checkout (TC-11)
+## LiqPay test checkout
 
 This is the official **test-key hosted-checkout protocol**, distinct from the local mock endpoint. No live-payment mode is provided. Obtain a merchant account and its **sandbox public/private key pair** from LiqPay. Both keys must begin with `sandbox_`; a live key, missing credentials or invalid public URLs yields 503 for payment operations, without preventing startup or health checks.
 
@@ -769,38 +592,9 @@ A reviewer compares the saved provider transaction/order IDs and callback metada
 | 503 | PAYMENTS_DISABLED / PAYMENTS_NOT_CONFIGURED; other API functions stay available |
 | 503 | RESOURCE_BUSY with Retry-After: retry the same initiation key or callback payload |
 
-### QA procedure for TC-11
+## Session errors
 
-1. Apply migrations to the intended deployment database before deploying the updated application. Keep MOCK_PAYMENTS_ENABLED=false on Render.
-2. Register a LiqPay merchant and configure its actual sandbox keys, LIQPAY_TEST_ENABLED=true, and PUBLIC_API_URL=https://workstudio-api.onrender.com. Use a reachable public HTTPS callback; localhost cannot receive provider callbacks.
-3. Register/verify/login a client, choose a tariff and create a future booking. In preview email mode, use the returned confirmation link; no email is delivered.
-4. Initiate checkout and submit the returned fields to LiqPay. Enter only LiqPay's documented test-card details **on its hosted page**.
-5. After checkout, GET the booking/payment history until the signed provider callback is processed. Confirm amount, provider ID and status; the frontend return URL alone must never mark it paid.
-6. Repeat with LiqPay's failure test case. The booking stays Pending Payment until retry success or original expiry. Exercise duplicate delivery, concurrent callbacks and late-result review in the offline suite without exposing a real private key.
-7. Record the real sandbox result/schema for the merchant account. Automated tests use generated test-double keys and signed fixtures, not merchant transactions; they do not verify hosted checkout, callback delivery, merchant activation or availability.
-
-## TC-08: sessions and frontend responsibilities
-
-Backend behavior is complete: successful login creates a database-backed JWT session; wrong credentials return generic 401 INVALID_CREDENTIALS; protected endpoints validate JWT signature/expiry, stored absolute expiry, inactivity timeout and logout invalidation. Invalid/expired sessions return `401 {"error":{"code":"UNAUTHENTICATED",...}}`, with WWW-Authenticate: Bearer and **no HTTP redirect**. A valid Client calling an administrator operation receives 403 FORBIDDEN; an Administrator is permitted.
-
-The inspected React code remains a demo: AuthPage calls a local onLogin handler without authenticating; App stores ws-demo-user in localStorage and exposes /admin without a role guard; services/api.ts throws generic errors and has no central 401 handler. TC-08's expired-session navigation is therefore **frontend work required**, not a backend redirect.
-
-Frontend implementation contract:
-
-- Authenticate with POST /auth/login; attach the returned Bearer token to protected requests. Load /auth/me (or /admin/session for the administrator app) on restoration; do not trust local role assertions.
-- Centralize protected-request 401 handling: clear token/user/private cached state, stop polling, discard the failed action, and navigate once to /login with history replacement. Preserve only a validated internal return path if desired. Do not automatically replay a mutation after signing in.
-- A 401 INVALID_CREDENTIALS from the login form displays the generic error on that form; it should not trigger a navigation loop.
-- A protected-request 403 keeps the authenticated session and displays permission/verification guidance. Do not treat it as expired authentication.
-- Guard administrator routes during initial loading and subsequent navigation; unauthenticated users go to /login and non-administrators see access denied. Server-side RBAC remains authoritative.
-- Handle logout through POST /auth/logout and clear local state. Optional expiry timers improve UX; every server 401 still requires the central handler.
-
-QA can test with a separate demonstration instance using short SESSION_TTL_MINUTES/SESSION_IDLE_MINUTES, then leave an administrator inactive and perform a protected action. Verify the API's 401 JSON first and navigation after frontend integration. Never change shared deployment timeouts just to run a test without coordinating with the team. Offline tests cover expired JWTs, valid JWTs with expired database sessions, idle timeout, logout, generic login errors, 401 without Location, and role 403/administrator success.
-
-## Remaining integration scope
-
-Live payments, refunds, automatic status reconciliation/polling, meeting rooms, client analytics, Google integrations and native/email booking notifications remain outside this implementation. Core durable notifications now include PAYMENT_REQUIRES_REVIEW. Email previews do not prove inbox ownership and are for the university demonstration, not real customer verification.
-
-For Render configuration and deployment limitations, see [README](../README.md). Runnable requests are in [requests.http](requests.http).
+Protected routes return 401 UNAUTHENTICATED for missing, invalid, expired or inactive sessions, without an HTTP redirect. A role/verification denial returns 403 and does not invalidate the session. Logout invalidates the current server-side session. No refresh-token endpoint is provided.
 
 ## Temporary workspace occupancy and hourly pricing
 
@@ -819,8 +613,6 @@ Creation locks the workspace and checks bookings, active payment holds and occup
 The catalog derives Occupied for an interval including now. Availability and available-slots also check future occupancy intervals; booking and recurring conflict checks use the same source. Public responses expose no occupancy actor/customer data. Expiry requires no worker tick. Free does not cancel an interval; use DELETE. Unavailable remains an independent override. Legacy indefinite Occupied status writes remain backward compatible; the updated map uses timed occupancy instead.
 
 For new reservations, amount = current selected tariff.price * durationHours. Duration must be a positive whole number of hours. Fractional duration returns 400 INVALID_BOOKING_DURATION for single and recurring requests (including preview). Starts need not be aligned to whole clock hours. Recurring totals sum occurrence amounts. Clients must not send amount, currency, unit or payment status. Tariff CRUD remains name/price plus version for updates, and labels now mean UAH/hour. Existing booking/payment snapshots are not migrated or recalculated; existing unpaid fractional-duration bookings can still be paid at their saved amount. Administrator replacement intervals must be whole-hour but retain the saved price. LiqPay initiation and callbacks are unchanged and use saved amounts.
-
-QA: run npm test to migrate a fresh isolated database and exercise occupancy races, expiry/cancellation, recurring conflicts, hourly amounts and signed checkout data. Never seed shared Neon for verification. Shared deployments require manual npm run db:migrate before the new application starts. Update web/Android together and manually check map expiry/refresh, an occupancy ending on a half hour, fractional-duration errors and historical checkout amounts.
 
 ## Edit own profile
 
@@ -846,18 +638,73 @@ Name uses registration validation: trimmed, 1-100 characters. Phone is required 
 
 GET /api/auth/me includes phone, null for accounts without one. Existing fields/endpoints/roles are preserved, including createdAt. The shared safe serializer also adds phone to the authenticated administrator session check and self registration/login responses. No password hashes or private session fields are returned. Existing tokens remain usable; editing does not change email verification or invalidate other sessions. Web and Android should treat phone as optional/nullable when connecting to older deployments.
 
-### Manual migration and Render deployment
+## Administrator clients, statistics and meeting rooms
 
-Migration: 20261202000000_user_phone. It only adds nullable TEXT User.phone and does not backfill, reprice, delete or recreate accounts. Existing records receive null. No environment variable or new dependency is required.
+All paths below are relative to /api/admin and require an active ADMINISTRATOR Bearer session. All mutations require Idempotency-Key: UUID and reuse the existing atomic audit/idempotency mechanism. Success uses data; validation returns 400 VALIDATION_ERROR, anonymous access 401, client access 403, missing resources 404, stale version/idempotency/conflicts 409, contention 503 RESOURCE_BUSY. No password hashes, JWTs, verification tokens or signed payment payloads are exposed.
 
-The existing package script db:migrate is prisma migrate deploy, suitable for production migrations. After reviewing/committing through the team's normal workflow, use the revision containing both code and migration. With backend/ as Render's root directory, retain the existing build command npm ci && npm run build and start command npm start. Before starting the updated backend, run these manually in the intended environment using its configured DATABASE_URL (never paste credentials into documentation):
+| Method | Path | Parameters / result |
+| --- | --- | --- |
+| GET | /clients | search (name/email, case-insensitive), accountStatus=ACTIVE/BLOCKED, page=1, pageSize=25 (1-100); clients,total,page,pageSize |
+| GET | /clients/:id | client profile, totalSuccessfullyPaid (decimal string), currency=UAH |
+| GET | /clients/:id/bookings | Existing history filters fromDate,toDate,status,page,pageSize; all-history default fromDate=2000-01-01; bookings,total,page,pageSize |
+| GET | /clients/:id/payments | page,pageSize; safe payment history with total |
+| PATCH | /clients/:id/status | accountStatus, version (client.accountVersion), optional confirm=false; returns client |
+| GET | /statistics | Required fromDate/toDate inclusive local dates; ordered period of at most 366 days |
+| GET | /meeting-rooms | rooms list (id,name,createdAt) |
+| POST | /meeting-rooms | name (trimmed, 1-100 characters, case-insensitive unique); 201 room |
+| GET | /meeting-rooms/:id/schedule | date, or fromDate/toDate; defaults today, at most 366 days; room,fromDate,toDate,timeZone,days |
+| POST | /meeting-room-bookings | roomId,date,startTime,endTime,organizer,topic,confirm=true; 201 booking |
+| PATCH | /meeting-room-bookings/:id | Same full replacement body plus version; 200 booking |
 
-```sh
-npm run db:status
-npm run db:migrate
-npm run db:status
+Client profiles include id/name/email/phone/role/emailVerifiedAt/createdAt/accountStatus/accountVersion. Timestamps remain UTC; format registration time in the configured facility timezone. The individual history and payments endpoints are paginated so every record can be retrieved. totalSuccessfullyPaid sums distinct SUCCEEDED payment rows without review callbacks, across all dates, including payments for bookings cancelled later (no automatic refunds).
+
+Blocking with outstanding active Pending Payment/Confirmed reservations requires explicit confirm=true; otherwise 409 CLIENT_HAS_ACTIVE_BOOKINGS includes safe affected interval details. Blocking prevents new self-service/admin/recurring bookings but preserves existing reservations, profile access and eligible payments. Unblocking restores new-booking eligibility. Repeated keys replay the original result. Status changes use accountVersion and append an audit event; existing users default ACTIVE.
+
+Existing GET /admin/bookings and GET /admin/bookings/:id now add client (safe profile fields) and payment (the attempt selected by existing paymentStatus ordering, or null). Existing client-facing booking responses are unchanged. Administrator creation may select an unverified, unblocked client; the booking remains Pending Payment. Administrator edits exclude themselves from conflicts and preserve owner, tariff/amount snapshots and payment deadline. An ongoing Confirmed booking keeps its original start instant and can change only workspace/end, with end strictly in the future. Terminal bookings remain immutable. This reuses existing desk/hold/temporary-occupancy checks and locks. Client booking creation still requires verified email.
+
+### Examples
+
+```json
+{"accountStatus":"BLOCKED","version":1,"confirm":true}
 ```
 
-Use Render's pre-deploy command npm run db:migrate when available, or its Shell/approved release job before manually deploying the reviewed revision. For services rooted at the repository root, prefix commands with cd backend. Adding the column before deployment is backward compatible with the older backend. Do not start the new generated Prisma client before this migration: User queries selecting phone will fail if the column is missing. Do not use migrate dev, migrate reset or db push in production. No production migration/deployment is performed by these repository edits.
+POST /admin/meeting-rooms:
 
-After deployment, confirm /api/health, sign in, GET /auth/me and check phone is present/null. Exercise PATCH and null removal with an authorized QA account on an isolated environment before modifying real profiles. npm test creates/migrates/removes only a fresh isolated database and covers profile validation, persistence, ownership, administrator behavior and session expiry/revocation alongside booking/payment regressions.
+```json
+{"name":"Meeting room A"}
+```
+
+POST /admin/meeting-room-bookings:
+
+```json
+{"roomId":"ROOM_UUID","date":"2027-01-18","startTime":"10:00","endTime":"11:30","organizer":"Ivan Petrenko","topic":"Project review","confirm":true}
+```
+
+Booking response excerpt:
+
+```json
+{"data":{"booking":{"id":"MEETING_BOOKING_UUID","roomId":"ROOM_UUID","organizer":"Ivan Petrenko","topic":"Project review","startsAt":"2027-01-18T08:00:00.000Z","endsAt":"2027-01-18T09:30:00.000Z","version":1,"createdAt":"...","updatedAt":"..."}}}
+```
+
+Organizer is trimmed 1-100 characters; topic is trimmed 1-200. Rooms follow the minimal SRS model: no capacity, participant count, equipment inventory, tariff, client owner, operational status or map coordinates. Unknown fields are rejected, rather than silently stored. Meeting reservations are separate unpaid records, have no payment hold and do not enter desk usage/revenue. There is no separate billing model. New rooms have no slot rows: their free ranges are opening intervals minus room reservations. Room rows are locked in UUID order; the exclusion constraint prevents concurrent overlap, and editing excludes its own record. Adjacent half-open intervals are allowed. Date/time validation uses facility opening hours and closed days. This implementation requires future starts for room create/edit. Room/status-management, cancellation and deletion are outside these endpoints.
+
+Missing times at DST transitions are rejected. For repeated local times, optional startUtcOffset/endUtcOffset fields (such as +03:00 or +02:00) explicitly select valid IANA offsets. Without disambiguation, 400 INVALID_LOCAL_TIME is returned. Normal 08:00-22:00 Kyiv hours do not include the repeated clock hour. Stored UTC instants are authoritative. Room errors include ROOM_NOT_FOUND, ROOM_BOOKING_NOT_FOUND, ROOM_BOOKING_CONFLICT and the existing interval/date/version errors.
+
+### Statistics definitions
+
+Example response for an empty period:
+
+```json
+{"data":{"fromDate":"2000-01-01","toDate":"2000-01-01","timeZone":"Europe/Kyiv","totalBookings":0,"bookingCountsByStatus":{"PENDING_PAYMENT":0,"CONFIRMED":0,"COMPLETED":0,"CANCELLED":0},"bookedMinutes":0,"capacityMinutes":0,"occupancyRate":0,"peakOccupancyRate":0,"peakHours":[],"revenue":"0.00","currency":"UAH","activeClients":0,"message":"Closed period","historicalSchedule":"CURRENT_CONFIGURED_SCHEDULE"}}
+```
+
+- Period boundaries are local midnight at fromDate through exclusive midnight after toDate, converted to UTC. Booking counts use the booking start date. Queries run in a repeatable-read snapshot after ordinary lifecycle settlement.
+- totalBookings counts only CONFIRMED/COMPLETED. bookingCountsByStatus separately counts all four stored statuses. Pending holds, Cancelled/payment-timeout records and temporary occupancy do not inflate usage.
+- bookedMinutes sums qualifying intervals clipped to each day's configured opening interval. capacityMinutes sums the actual intersection, in minutes, of each day?s configured opening interval with each workspace lifetime [createdAt, deletedAt). Part-day creation or archiving contributes only the intersecting minutes. Current Unavailable/Occupied status and temporary occupancy do not reduce that denominator. Archived workspaces contribute only for the historical days when present.
+- occupancyRate = 100 * bookedMinutes / capacityMinutes; zero denominator returns 0 and Closed period. Values are percentages rounded to two decimals.
+- peakHours groups by facility-local clock hour and counts distinct qualifying booking IDs overlapping that hour across the period. Every tied maximum is returned in chronological order; zero count returns an empty list. A repeated DST hour does not count the same booking twice.
+- peakOccupancyRate covers the complete reporting period, independent of the current opening schedule. It is the maximum concurrent qualifying bookings divided by workspaces existing at that instant, times 100. Intervals are half-open; endings are released before arrivals at the same instant. Zero capacity returns 0. This additional metric is distinct from SRS peakHours.
+- revenue sums unique SUCCEEDED Payment.amount rows whose completedAt is inside the reporting period, excluding any review callback. It is not grouped by booking date, multiplied by duration again or reduced by later cancellation. Refunds remain external.
+- activeClients counts distinct booking owners of qualifying period bookings, regardless of current account Active/Blocked state. Empty periods return zero counts and an empty peakHours list.
+
+Historical reporting limitation: the database has no historical operating-hours snapshots or intermediate archive/unarchive timeline. Reports apply the current configured weekly schedule and available createdAt/deletedAt lifetimes, rather than inventing past settings. Desk bookings and payments only are included; meeting reservations and administrator occupancy are excluded. API consumers should display this provenance with historical reports.

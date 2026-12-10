@@ -17,7 +17,7 @@ WorkStudio Backend is the REST API for a coworking workspace reservation and man
 
 - Client registration, email verification and resend, login, and session-specific logout.
 - Client and Administrator roles, protected profiles, inactivity expiry, and failed-login limits.
-- Email verification required before creating bookings or initiating payment attempts.
+- Email verification required for client self-service booking creation and payment initiation.
 
 **Catalog and availability**
 
@@ -29,9 +29,12 @@ WorkStudio Backend is the REST API for a coworking workspace reservation and man
 **Bookings and administration**
 
 - Single and recurring bookings with atomic conflict checks and database-enforced overlap prevention.
-- Fixed UAH prices per occurrence, calculated and snapshotted on the server.
+- Hourly UAH pricing with whole-hour booking durations and server-calculated price snapshots.
 - Pending Payment holds, automatic timeout cancellation, private history, and calendar data.
 - Administrator edits, cancellations, and atomic resolution of affected bookings before making a workspace Unavailable.
+- Client directory, booking/payment history, audited account blocking, and coworking usage statistics.
+- Meeting room schedules and administrator reservation creation/editing.
+- Timed workspace occupancy with automatic expiry and immediate cancellation.
 - Version checks, idempotent administrator mutations, append-only audit records, and client-owned notifications.
 
 **Payments for the university demonstration**
@@ -104,7 +107,7 @@ npm run db:check
 
 db:migrate applies the committed migrations with Prisma Migrate Deploy. It does not reset the database or require a shadow database. db:check verifies connectivity, application tables and booking/payment integrity safeguards.
 
-The schema includes users, sessions, email-verification tokens, workspaces, tariffs, bookings, recurring series, audit records, notifications, and payment attempts. In DBeaver, refresh workstudio_db > Schemas > public > Tables after applying migrations.
+The schema includes users, sessions, email-verification tokens, workspaces, temporary occupancy, tariffs, bookings, recurring series, meeting rooms and reservations, audit records, notifications, and payment attempts. In DBeaver, refresh workstudio_db > Schemas > public > Tables after applying migrations.
 
 For schema changes, use Prisma migrations and review their SQL. Preserve the custom exclusion constraint, partial indexes and triggers. Do not use db push or a database reset to replace the migration history.
 
@@ -141,7 +144,7 @@ The server checks database connectivity and required tables before listening. Th
 | `npm run admin:create` | Provision a new administrator locally |
 | `npm test` | Migrate a fresh isolated database, run native Node tests, then remove it |
 
-Before running shared-database migrations, review [migration reconciliation notes](docs/SRS-DISCREPANCIES.md#tariff-migration-reconciliation). The retained historical tariff-unit migration is unnecessary for fixed per-occurrence pricing and must not be applied automatically. Runtime tariff queries do not use that column.
+Review pending migrations before applying them to a shared database. Migrations preserve existing booking and payment price snapshots; new bookings use the hourly tariff rules documented in [API.md](docs/API.md).
 
 ## Automated tests
 
@@ -167,7 +170,7 @@ Detailed contracts and examples:
 
 The existing API origin is **https://workstudio-api.onrender.com** (base path /api), with Neon PostgreSQL. Keep existing Render build/start commands, Node.js 24, DATABASE_URL, JWT secret, HTTPS/CORS configuration and proxy settings. Package scripts are unchanged.
 
-Before deploying this update, run `npm run db:migrate` against the intended Neon database through the team's existing migration/deployment process. The additive migration 20261101000000_liqpay_test preserves existing bookings/payment history and adds sanitized callback records and provider metadata. Do not run db push/reset. This repository change does not deploy the service or apply its migration to the main Neon database automatically.
+Apply pending committed migrations with `npm run db:migrate` through the team?s migration process before starting an updated application. Existing booking/payment snapshots are preserved. Do not use db push or reset.
 
 | Render variable | Value |
 | --- | --- |

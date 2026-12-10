@@ -15,6 +15,8 @@ enum Role {
 model User {
   id                  String                  @id @default(uuid()) @db.Uuid
   name                String                  @db.VarChar(100)
+  accountStatus       AccountStatus @default(ACTIVE)
+  accountVersion      Int @default(1)
   phone               String?
   email               String                  @unique @db.VarChar(254)
   passwordHash        String                  @db.VarChar(60)
@@ -251,4 +253,28 @@ model WorkspaceOccupancy {
   cancelledAt DateTime? @db.Timestamptz(3)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   @@index([workspaceId, startsAt, endsAt])
+}
+
+enum AccountStatus {
+ ACTIVE
+ BLOCKED
+}
+model MeetingRoom {
+ id String @id @default(uuid()) @db.Uuid
+ name String @unique @db.VarChar(100)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ bookings MeetingRoomBooking[]
+}
+model MeetingRoomBooking {
+ id String @id @default(uuid()) @db.Uuid
+ roomId String @db.Uuid
+ room MeetingRoom @relation(fields:[roomId],references:[id])
+ organizer String @db.VarChar(100)
+ topic String @db.VarChar(200)
+ startsAt DateTime @db.Timestamptz(3)
+ endsAt DateTime @db.Timestamptz(3)
+ version Int @default(1)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ updatedAt DateTime @updatedAt @db.Timestamptz(3)
+ @@index([roomId,startsAt,endsAt])
 }
