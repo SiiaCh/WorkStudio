@@ -25,6 +25,30 @@ class Sprint3DemoTest {
         assertEquals(options, upcomingTimeOptions(options, "2026-12-13", now))
     }
 
+    @Test
+    fun toOffersOnlyWholeHoursAfterFrom() {
+        val day = timeOptions(OpeningHours("08:00", "12:00"))
+        assertEquals(listOf("10:30", "11:30"), endTimeOptions(day, "09:30"))
+        assertEquals(emptyList<String>(), endTimeOptions(day, "11:30"))
+        // 11:30 and the closing time cannot start a whole-hour booking.
+        assertEquals(listOf("08:00", "08:30", "09:00", "09:30", "10:00", "10:30", "11:00"), startTimeOptions(day))
+    }
+
+    @Test
+    fun endFollowsStart() {
+        val day = timeOptions(OpeningHours("08:00", "12:00"))
+        assertEquals("11:00", adjustedEnd(day, "09:00", "11:00"))   // still valid: kept
+        assertEquals("10:30", adjustedEnd(day, "09:30", "11:00"))   // not whole hours: start + 1h
+        assertEquals("12:00", adjustedEnd(day, "11:00", "10:00"))   // before start: start + 1h
+    }
+
+    @Test
+    fun afterClosingNothingIsLeftToday() {
+        val day = timeOptions(OpeningHours("08:00", "22:00"))
+        val late = LocalDateTime.of(2026, 12, 12, 22, 45).atZone(kyiv)
+        assertEquals(emptyList<String>(), upcomingTimeOptions(startTimeOptions(day), "2026-12-12", late))
+    }
+
     private fun booking(id: String, date: String, series: String?) = Booking(
         id, "Desk A1", "Standard", date, "10:00", "11:00", "PENDING_PAYMENT", null, "100.00", "UAH",
         null, null, true, null, isRecurring = series != null, seriesId = series

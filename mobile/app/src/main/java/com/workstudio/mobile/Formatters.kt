@@ -224,6 +224,26 @@ internal fun upcomingTimeOptions(options: List<String>, date: String, now: java.
     return options.filter { runCatching { LocalTime.parse(it) }.getOrNull()?.isAfter(current) == true }
 }
 
+private fun minutesOf(clock: String): Int? = runCatching { LocalTime.parse(clock).toSecondOfDay() / 60 }.getOrNull()
+
+/**
+ * "To" choices for a chosen "From": only later times that give a whole number of hours
+ * (backend rule since Sprint 3: positive whole-hour duration). [all] = every option of the day.
+ */
+internal fun endTimeOptions(all: List<String>, start: String): List<String> {
+    val from = minutesOf(start) ?: return emptyList()
+    return all.filter { option -> minutesOf(option)?.let { it > from && (it - from) % 60 == 0 } == true }
+}
+
+/** "From" choices: times that still have at least one valid "To" (the closing time itself is not a start). */
+internal fun startTimeOptions(all: List<String>): List<String> = all.filter { endTimeOptions(all, it).isNotEmpty() }
+
+/** Keeps "To" valid when "From" changes: the same end if still allowed, otherwise one hour after the start. */
+internal fun adjustedEnd(all: List<String>, start: String, end: String): String {
+    val allowed = endTimeOptions(all, start)
+    return if (end in allowed) end else allowed.firstOrNull() ?: end
+}
+
 /** Case-insensitive search inside the loaded history page. */
 internal fun Booking.matches(query: String): Boolean {
     val q = query.trim()

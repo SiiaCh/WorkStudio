@@ -42,8 +42,11 @@ internal fun SpacesTab(
 ) {
     val context = LocalContext.current
     val workspaces = availability?.workspaces.orEmpty()
-    // Past half-hours of today are not offered at all.
-    val options = upcomingTimeOptions(timeOptions(hours), date)
+    // Past half-hours of today are not offered; "To" only offers whole hours after "From".
+    val allTimes = timeOptions(hours)
+    val startOptions = upcomingTimeOptions(startTimeOptions(allTimes), date)
+    val endOptions = endTimeOptions(allTimes, start)
+    val noTimeLeftToday = !closedDay && date == todayInFacility().toString() && startOptions.isEmpty()
     // Sprint 2: "more time offers" — for every workspace booked at the chosen hours, load its free ranges
     // once per date/time and offer slots of the same duration. Not part of the 1-second polling loop.
     val busyIds = workspaces.filter { !it.available && it.status != "UNAVAILABLE" }.map { it.id }
@@ -100,18 +103,24 @@ internal fun SpacesTab(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("From", fontSize = 11.sp, color = WorkColors.Ink)
-                    TimePickerField(start, options, onStart)
+                    TimePickerField(start, startOptions, onStart)
                 }
                 Column(Modifier.weight(1f)) {
                     Text("To", fontSize = 11.sp, color = WorkColors.Ink)
-                    TimePickerField(end, options, onEnd)
+                    TimePickerField(end, endOptions, onEnd)
                 }
             }
             if (hours != null) Text("Open ${hours.open}–${hours.close}", fontSize = 11.sp, color = WorkColors.Muted,
                 modifier = Modifier.padding(top = 4.dp))
             if (closedDay) Text("The coworking is closed on this day.", fontSize = 12.sp, color = WorkColors.Brown,
                 modifier = Modifier.padding(top = 4.dp))
-            if (intervalError != null) {
+            if (noTimeLeftToday) {
+                // After closing time today there is nothing to book: say so and offer tomorrow.
+                Spacer(Modifier.height(7.dp))
+                Text("No booking time is left today. Choose another date.", color = WorkColors.Brown, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                SecondaryButton("Show tomorrow", onClick = { onDate(todayInFacility().plusDays(1).toString()) })
+            } else if (intervalError != null) {
                 Spacer(Modifier.height(7.dp))
                 Text(intervalError, color = WorkColors.Red, fontSize = 12.sp)
             }

@@ -166,10 +166,15 @@ internal fun RecurringBookingScreen(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                val options = upcomingTimeOptions(timeOptions(hours), fromDate)
+                // Same rules as on Spaces: no past times when the series starts today, whole hours for "To".
+                val allTimes = timeOptions(hours)
+                val startOptions = upcomingTimeOptions(startTimeOptions(allTimes), fromDate).ifEmpty { startTimeOptions(allTimes) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(Modifier.weight(1f)) { FieldLabel("From"); TimePickerField(start, options) { start = it } }
-                    Column(Modifier.weight(1f)) { FieldLabel("To"); TimePickerField(end, options) { end = it } }
+                    Column(Modifier.weight(1f)) {
+                        FieldLabel("From")
+                        TimePickerField(start, startOptions) { start = it; end = adjustedEnd(allTimes, it, end) }
+                    }
+                    Column(Modifier.weight(1f)) { FieldLabel("To"); TimePickerField(end, endTimeOptions(allTimes, start)) { end = it } }
                 }
                 Spacer(Modifier.height(8.dp))
                 if (problem != null) Text(problem, color = WorkColors.Red, fontSize = 12.sp)
