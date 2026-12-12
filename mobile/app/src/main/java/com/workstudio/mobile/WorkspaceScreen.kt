@@ -167,7 +167,16 @@ internal fun ClientHome(
                     isGuest = isGuest, date = date, start = start, end = end,
                     hours = dayKey?.let { schedule[it] }, closedDay = dayKey != null && schedule.containsKey(dayKey) && schedule[dayKey] == null,
                     intervalError = intervalError, availability = availability, error = spacesError,
-                    onDate = { date = it }, onStart = { start = it }, onEnd = { end = it },
+                    onDate = { picked ->
+                        date = picked
+                        // Choosing today after the selected start: move to the next offered whole hour.
+                        val offered = upcomingTimeOptions(timeOptions(weekdayKey(picked)?.let { schedule[it] }), picked)
+                        if (offered.isNotEmpty() && start !in offered) {
+                            start = offered.first()
+                            end = offered.getOrNull(2) ?: offered.last()
+                        }
+                    },
+                    onStart = { start = it }, onEnd = { end = it },
                     onRefresh = { spacesRefresh++ },
                     onLoginRequested = onLoginRequested,
                     onOpen = { detailsId = it.id },

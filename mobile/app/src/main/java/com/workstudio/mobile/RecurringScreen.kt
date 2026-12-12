@@ -166,7 +166,7 @@ internal fun RecurringBookingScreen(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                val options = timeOptions(hours)
+                val options = upcomingTimeOptions(timeOptions(hours), fromDate)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f)) { FieldLabel("From"); TimePickerField(start, options) { start = it } }
                     Column(Modifier.weight(1f)) { FieldLabel("To"); TimePickerField(end, options) { end = it } }

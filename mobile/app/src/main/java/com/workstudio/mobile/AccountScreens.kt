@@ -83,7 +83,7 @@ internal fun BookingsTab(
         }
     }
     details?.let { booking ->
-        BookingDetailsDialog(booking, locations[booking.workspaceId], now, busy,
+        BookingDetailsDialog(token, booking, locations[booking.workspaceId], now, busy,
             onPay = { details = null; onPay(booking) }, onDismiss = { details = null })
     }
 }
@@ -181,6 +181,7 @@ private fun BookingCalendar(
                                             day = date.dayOfMonth, isToday = date == today, isSelected = date == anchor,
                                             isPast = date.isBefore(today),
                                             statuses = byDate[date.toString()].orEmpty().map { it.status }.distinct(),
+                                            recurring = byDate[date.toString()].orEmpty().any { it.isRecurring },
                                             modifier = Modifier.weight(1f), onClick = { selected = date.toString() }
                                         )
                                     } else Spacer(Modifier.weight(1f).aspectRatio(1f))
@@ -194,6 +195,7 @@ private fun BookingCalendar(
                     Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         LegendDot(WorkColors.Brown, "Awaiting payment")
                         LegendDot(WorkColors.DarkGreen, "Confirmed")
+                        Text("↻ Weekly series", fontSize = 11.sp, color = WorkColors.Blue)
                     }
                 }
             }
@@ -263,7 +265,7 @@ private fun CalendarViewDropdown(view: CalendarView, onSelect: (CalendarView) ->
 @Composable
 private fun CalendarDay(
     day: Int, isToday: Boolean, isSelected: Boolean, isPast: Boolean, statuses: List<String>,
-    modifier: Modifier, onClick: () -> Unit
+    modifier: Modifier, onClick: () -> Unit, recurring: Boolean = false
 ) {
     val shape = RoundedCornerShapeTariff
     Box(
@@ -274,6 +276,9 @@ private fun CalendarDay(
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // Days that hold an occurrence of a weekly series carry a ↻ mark (Sprint #3 demo).
+            Text(if (recurring) "↻" else " ", fontSize = 9.sp, lineHeight = 9.sp,
+                color = if (isSelected) Color.White else WorkColors.Blue, fontWeight = FontWeight.Bold)
             Text(day.toString(), fontSize = 13.sp,
                 color = when { isSelected -> Color.White; isPast -> Color(0xFFAAAAAA); else -> WorkColors.Ink },
                 fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal)
@@ -417,7 +422,7 @@ private fun BookingCard(
                     fontSize = 12.sp, color = WorkColors.Brown, fontWeight = FontWeight.Medium)
                 if (onPay != null && booking.canPay(now)) {
                     Spacer(Modifier.height(8.dp))
-                    PrimaryButton(booking.payButtonLabel(), onClick = { onPay(booking) }, enabled = !busy)
+                    PrimaryButton(booking.payButtonLabel(), onClick = { onPay(booking) }, enabled = !busy, compact = true)
                 }
             }
             Text("Tap for details", fontSize = 10.sp, color = WorkColors.Muted, modifier = Modifier.padding(top = 4.dp))
@@ -427,13 +432,26 @@ private fun BookingCard(
 
 /** Booking details shown from the calendar or history. */
 @Composable
-private fun BookingDetailsDialog(booking: Booking, location: String?, now: Long, busy: Boolean, onPay: () -> Unit, onDismiss: () -> Unit) {
+private fun BookingDetailsDialog(
+    token: String, booking: Booking, location: String?, now: Long, busy: Boolean,
+    onPay: () -> Unit, onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
     val (pillBg, pillInk) = bookingStatusColors(booking.status)
+    // Sprint #3 demo: show every date of a weekly series, not only the tapped occurrence.
+    var seriesDates by remember(booking.id) { mutableStateOf<List<Booking>?>(null) }
+    LaunchedEffect(booking.id) {
+        val id = booking.seriesId ?: return@LaunchedEffect
+        seriesDates = try {
+            seriesOccurrences(WorkApi.history(token, 1, MERGE_LIMIT, null, booking.seriesFrom, booking.seriesTo).bookings, id)
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { emptyList() }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(booking.workspaceName, fontWeight = FontWeight.ExtraBold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 StatusPill(bookingStatusLabel(booking.status, booking.cancellationReason), pillBg, pillInk)
                 InfoRow("Location", location?.takeIf { it.isNotBlank() } ?: "—")
                 InfoRow("Date", displayDate(booking.date))
@@ -445,8 +463,34 @@ private fun BookingDetailsDialog(booking: Booking, location: String?, now: Long,
                     val left = secondsUntil(booking.paymentDeadline, now)
                     InfoRow("Pay within", if (left > 0) countdown(left) else "expired")
                 }
-                if (booking.isRecurring) InfoRow("Type", "Recurring")
-                InfoRow("Reservation ID", booking.reference.ifBlank { booking.id })
+                val reference = booking.reference.ifBlank { booking.id }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Reservation ID", fontSize = 12.sp, color = WorkColors.Muted, modifier = Modifier.width(84.dp))
+                    Text(reference, fontSize = 13.sp, color = WorkColors.Ink, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    // Sprint #3 demo: copy button next to the booking ID.
+                    TextButton(onClick = {
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Reservation ID", reference))
+                        android.widget.Toast.makeText(context, "Reservation ID copied", android.widget.Toast.LENGTH_SHORT).show()
+                    }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Copy", color = WorkColors.Blue, fontWeight = FontWeight.Bold) }
+                }
+                if (booking.isRecurring) {
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color(0xFFDDDDDD))
+                    Text("↻ All dates of this weekly series", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WorkColors.Blue)
+                    when (val dates = seriesDates) {
+                        null -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = WorkColors.Blue)
+                        else -> if (dates.isEmpty()) Text("Could not load the other dates.", fontSize = 12.sp, color = WorkColors.Muted)
+                        else dates.forEach { item ->
+                            val (bg, ink) = bookingStatusColors(item.status)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text((if (item.id == booking.id) "• " else "") + "${displayDate(item.date)} · ${item.workspaceName}",
+                                    fontSize = 12.sp, color = WorkColors.Ink, modifier = Modifier.weight(1f),
+                                    fontWeight = if (item.id == booking.id) FontWeight.Bold else FontWeight.Normal)
+                                StatusPill(bookingStatusLabel(item.status, item.cancellationReason), bg, ink)
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {

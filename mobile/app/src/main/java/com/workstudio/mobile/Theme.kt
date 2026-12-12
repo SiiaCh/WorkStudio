@@ -66,7 +66,9 @@ internal fun ScreenTitle(title: String, subtitle: String? = null) {
 @Composable
 internal fun PrimaryButton(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
-    enabled: Boolean = true, loading: Boolean = false
+    enabled: Boolean = true, loading: Boolean = false,
+    /** Smaller variant for buttons inside list cards (Sprint #3 demo: button size in booking lists). */
+    compact: Boolean = false
 ) {
     Button(
         onClick = onClick, enabled = enabled && !loading, shape = ButtonShape,
@@ -74,10 +76,11 @@ internal fun PrimaryButton(
             containerColor = WorkColors.Blue,
             disabledContainerColor = WorkColors.Disabled, disabledContentColor = Color.Gray
         ),
-        modifier = modifier.fillMaxWidth().height(48.dp)
+        contentPadding = if (compact) PaddingValues(horizontal = 14.dp) else ButtonDefaults.ContentPadding,
+        modifier = modifier.fillMaxWidth().height(if (compact) 38.dp else 48.dp)
     ) {
-        if (loading) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-        else Text(text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        if (loading) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(if (compact) 18.dp else 22.dp))
+        else Text(text, fontSize = if (compact) 13.sp else 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 

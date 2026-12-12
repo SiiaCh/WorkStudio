@@ -64,7 +64,12 @@ internal data class Booking(
     val workspaceId: String = "",
     /** Full booking reference (UUID) as stored on the server. */
     val reference: String = "",
-    val isRecurring: Boolean = false
+    val isRecurring: Boolean = false,
+    /** Weekly series this occurrence belongs to (null for a single booking). */
+    val seriesId: String? = null,
+    /** First / last date of the series period (yyyy-MM-dd), when the server includes the series. */
+    val seriesFrom: String? = null,
+    val seriesTo: String? = null
 ) {
     val isAwaitingPayment: Boolean get() = status == "PENDING_PAYMENT"
 }
@@ -137,7 +142,10 @@ internal fun JSONObject.toBooking() = Booking(
     paymentProvider = stringOrNull("paymentProvider"),
     workspaceId = optString("workspaceId"),
     reference = stringOrNull("reference") ?: optString("id"),
-    isRecurring = optBoolean("isRecurring")
+    isRecurring = optBoolean("isRecurring"),
+    seriesId = stringOrNull("seriesId"),
+    seriesFrom = optJSONObject("series")?.stringOrNull("fromDate")?.take(10),
+    seriesTo = optJSONObject("series")?.stringOrNull("toDate")?.take(10)
 )
 
 // ---------- recurring series (POST /bookings/recurring[/preview]) ----------

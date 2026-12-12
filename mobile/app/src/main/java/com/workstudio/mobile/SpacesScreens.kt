@@ -42,7 +42,8 @@ internal fun SpacesTab(
 ) {
     val context = LocalContext.current
     val workspaces = availability?.workspaces.orEmpty()
-    val options = timeOptions(hours)
+    // Past half-hours of today are not offered at all.
+    val options = upcomingTimeOptions(timeOptions(hours), date)
     // Sprint 2: "more time offers" — for every workspace booked at the chosen hours, load its free ranges
     // once per date/time and offer slots of the same duration. Not part of the 1-second polling loop.
     val busyIds = workspaces.filter { !it.available && it.status != "UNAVAILABLE" }.map { it.id }
@@ -191,10 +192,10 @@ private fun WorkspaceCard(
             }
             Spacer(Modifier.height(9.dp))
             when {
-                space.available -> PrimaryButton(if (isGuest) "Sign in to book" else "Book workspace", onClick = onBook)
-                unavailable -> PrimaryButton("Unavailable", onClick = {}, enabled = false)
+                space.available -> PrimaryButton(if (isGuest) "Sign in to book" else "Book workspace", onClick = onBook, compact = true)
+                unavailable -> PrimaryButton("Unavailable", onClick = {}, enabled = false, compact = true)
                 // Occupied for this interval: show the free ranges of this workspace.
-                else -> PrimaryButton("See all free time", onClick = onOpen)
+                else -> PrimaryButton("See all free time", onClick = onOpen, compact = true)
             }
         }
     }

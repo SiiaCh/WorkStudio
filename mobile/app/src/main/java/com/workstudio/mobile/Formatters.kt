@@ -208,6 +208,22 @@ internal object ProfileValidation {
         name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
 }
 
+/** All occurrences of one weekly series in date order (booking details, Sprint #3 demo). */
+internal fun seriesOccurrences(bookings: List<Booking>, seriesId: String): List<Booking> =
+    bookings.filter { it.seriesId == seriesId }.distinctBy { it.id }.sortedWith(compareBy({ it.date }, { it.startTime }))
+
+/**
+ * Sprint #3 demo: "get rid of previous time stamps" — for today only times after now are offered
+ * (rounded up to the next half hour). [options] come from [timeOptions].
+ */
+internal fun upcomingTimeOptions(options: List<String>, date: String, now: java.time.ZonedDateTime = java.time.ZonedDateTime.now(FacilityZone)): List<String> {
+    val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return options
+    val today = now.withZoneSameInstant(FacilityZone).toLocalDate()
+    if (day != today) return options
+    val current = now.withZoneSameInstant(FacilityZone).toLocalTime()
+    return options.filter { runCatching { LocalTime.parse(it) }.getOrNull()?.isAfter(current) == true }
+}
+
 /** Case-insensitive search inside the loaded history page. */
 internal fun Booking.matches(query: String): Boolean {
     val q = query.trim()
