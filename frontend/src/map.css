@@ -88,3 +88,29 @@
 .dot-unavailable{background:var(--plan-unavailable)}
 
 @media(max-width:760px){.ws-marker{min-width:72px;min-height:54px}}
+/* Admin: bookings, clients, statistics, meeting rooms */
+.admin-tabs{flex-wrap:wrap}
+.admin-filters{flex-wrap:wrap}.admin-filters .filter-box input{border:0;outline:0;background:transparent;padding:11px 0}
+.booking-pending_payment{background:#fff0c4;color:#8b5b09}.booking-confirmed{background:#d8f3dc;color:#176b35}.booking-completed{background:#e4e9f0;color:#4a5665}.booking-cancelled{background:#ffd8d8;color:#a32424}
+.pager{display:flex;align-items:center;justify-content:center;gap:14px;margin:18px 0;font-size:12px;color:var(--muted)}
+.stats-panel{margin-top:0}.stats-panel .section-heading{flex-wrap:wrap}.stats-period{display:flex;gap:10px}.stats-period label{display:grid;gap:4px;font-size:11px;font-weight:700}
+.stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.stat-tile{background:#f6f8fb;border-radius:10px;padding:14px;display:grid;gap:4px}.stat-tile span{font-size:11px;color:var(--muted);font-weight:700}.stat-tile strong{font-size:20px;font-family:Manrope,sans-serif}.stat-tile small{font-size:10px;color:var(--muted)}
+.stat-status{font-size:11px;margin:12px 0 0}
+.client-row{width:100%;background:#fff;border:0;border-bottom:1px solid #edf0f3;text-align:left;color:inherit}.client-row:hover{background:#f8fafc}
+.client-details{padding:14px 18px 18px;background:#f8fafc;border-bottom:1px solid #edf0f3;display:grid;gap:10px}.client-details h4{margin:6px 0 0;font-size:13px}
+.client-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;font-size:11px;color:var(--muted)}.client-facts b{display:block;color:var(--text);font-size:13px;margin-top:3px}
+.client-bookings{margin:0;padding-left:18px;font-size:12px;line-height:1.7}.client-details .button{justify-self:start}
+.schedule{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.schedule-day{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:12px}.schedule-day h4{margin:0 0 8px;font-size:13px}
+.schedule-item{display:flex;justify-content:space-between;gap:8px;background:#eaf1f9;border-radius:8px;padding:8px;margin-bottom:6px}.schedule-item p{margin:2px 0 0;font-size:11px;color:var(--muted)}
+.row-actions-btn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px;height:fit-content}.free{font-size:11px;margin:6px 0 0}
+@media(max-width:760px){.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.client-facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Floors */
+.ws-floor-tabs{display:inline-flex;gap:4px;background:#eef1f5;border-radius:999px;padding:4px;margin:0 0 14px}
+.ws-floor-tabs button{border:0;background:transparent;border-radius:999px;padding:8px 16px;font-size:12px;font-weight:700;color:#626b77;display:inline-flex;align-items:center;gap:8px}
+.ws-floor-tabs button.active{background:#fff;color:var(--text);box-shadow:0 1px 4px #1c30461a}
+.ws-floor-tabs button span{font-size:10px;background:#dfe5ec;border-radius:999px;padding:1px 7px}
+.ws-floor-tabs button.active span{background:var(--blue);color:#fff}
+.ws-room-stairs{left:0;top:0;width:16%;height:22%;border-left:0;border-top:0}

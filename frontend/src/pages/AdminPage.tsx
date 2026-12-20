@@ -2,15 +2,19 @@ import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import type { Tariff, Workspace } from "../types";
 import WorkspaceMapManager from "../components/map/WorkspaceMapManager";
+import AdminBookings from "../components/admin/AdminBookings";
+import AdminClients from "../components/admin/AdminClients";
+import AdminMeetingRooms from "../components/admin/AdminMeetingRooms";
 
-export default function AdminPage({ workspaces, tariffs, onSaveWorkspace, onDeleteWorkspace, onSaveTariff, onDeleteTariff, tariffsLoading, tariffError, onReloadWorkspaces }: {
+export default function AdminPage({ workspaces, tariffs, onSaveWorkspace, onDeleteWorkspace, onSaveTariff, onDeleteTariff, tariffsLoading, tariffError, onReloadWorkspaces, notify }: {
+  notify: (m: string) => void;
   onReloadWorkspaces: () => Promise<void>;
   tariffsLoading: boolean; tariffError: string;
   workspaces: Workspace[]; tariffs: Tariff[];
   onSaveWorkspace: (w: Workspace) => Promise<void>; onDeleteWorkspace: (w: Workspace) => Promise<void>;
   onSaveTariff: (t: Tariff) => Promise<void>; onDeleteTariff: (t: Tariff) => Promise<void>;
 }) {
-  const [tab, setTab] = useState<"workspaces" | "map" | "tariffs">("workspaces");
+  const [tab, setTab] = useState<"workspaces" | "map" | "tariffs" | "bookings" | "clients" | "rooms">("workspaces");
   const [editingWorkspace, setEditingWorkspace] = useState<Workspace | null>(null);
   const [editingTariff, setEditingTariff] = useState<Tariff | null>(null);
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
@@ -19,8 +23,8 @@ export default function AdminPage({ workspaces, tariffs, onSaveWorkspace, onDele
   async function run(action: () => Promise<void>) { setBusy(true); setError(""); try { await action(); } catch (e) { setError(e instanceof Error ? e.message : "Could not save changes."); } finally { setBusy(false); } }
   return <><header className="page-header"><div><p className="eyebrow">ADMINISTRATION</p><h1>Admin panel</h1><p className="muted">Changes are saved to the WorkStudio server.</p></div></header>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <div className="admin-tabs"><button className={tab === "workspaces" ? "active" : ""} onClick={() => setTab("workspaces")}>Workspaces ({workspaces.length})</button><button className={tab === "map" ? "active" : ""} onClick={() => setTab("map")}>Map</button><button className={tab === "tariffs" ? "active" : ""} onClick={() => setTab("tariffs")}>Tariffs ({tariffsLoading?"loading...":tariffError?"unavailable":tariffs.length})</button></div>
-    {tab === "map" ? <WorkspaceMapManager workspaces={workspaces} onReload={onReloadWorkspaces} /> : tab === "workspaces" ? <><div className="section-heading"><h2>Workspaces</h2><button className="button primary" onClick={() => setEditingWorkspace(newWorkspace())}><Plus size={16}/>Add workspace</button></div>
+    <div className="admin-tabs"><button className={tab === "workspaces" ? "active" : ""} onClick={() => setTab("workspaces")}>Workspaces ({workspaces.length})</button><button className={tab === "bookings" ? "active" : ""} onClick={() => setTab("bookings")}>Bookings</button><button className={tab === "clients" ? "active" : ""} onClick={() => setTab("clients")}>Clients</button><button className={tab === "rooms" ? "active" : ""} onClick={() => setTab("rooms")}>Meeting rooms</button><button className={tab === "map" ? "active" : ""} onClick={() => setTab("map")}>Map</button><button className={tab === "tariffs" ? "active" : ""} onClick={() => setTab("tariffs")}>Tariffs ({tariffsLoading?"loading...":tariffError?"unavailable":tariffs.length})</button></div>
+    {tab === "bookings" ? <AdminBookings workspaces={workspaces} tariffs={tariffs} notify={notify} /> : tab === "clients" ? <AdminClients notify={notify} /> : tab === "rooms" ? <AdminMeetingRooms notify={notify} /> : tab === "map" ? <WorkspaceMapManager workspaces={workspaces} onReload={onReloadWorkspaces} /> : tab === "workspaces" ? <><div className="section-heading"><h2>Workspaces</h2><button className="button primary" onClick={() => setEditingWorkspace(newWorkspace())}><Plus size={16}/>Add workspace</button></div>
       {editingWorkspace && <form className="edit-form" onSubmit={e => { e.preventDefault(); void run(async () => { await onSaveWorkspace(editingWorkspace); setEditingWorkspace(null); }); }}><h3>{editingWorkspace.id ? "Edit workspace" : "New workspace"}</h3><div className="form-grid"><label>Workspace name<input required maxLength={100} value={editingWorkspace.name} onChange={e => setEditingWorkspace({...editingWorkspace,name:e.target.value})}/></label><label>Type<input required maxLength={100} value={editingWorkspace.type} onChange={e => setEditingWorkspace({...editingWorkspace,type:e.target.value})}/></label><label>Location<input required maxLength={200} value={editingWorkspace.zone} onChange={e => setEditingWorkspace({...editingWorkspace,zone:e.target.value})}/></label></div><label>Description<textarea required maxLength={2000} value={editingWorkspace.description} onChange={e => setEditingWorkspace({...editingWorkspace,description:e.target.value})}/></label><div className="form-actions"><button className="button primary" type="submit" disabled={busy}>Save workspace</button><button className="button outline" type="button" onClick={() => setEditingWorkspace(null)}>Cancel</button></div></form>}
       <div className="admin-list">{workspaces.map(w => <div className="admin-row" key={w.id}><div><strong>{w.name}</strong><p>{w.type} · {w.zone}</p></div><span className={`status status-${w.status.toLowerCase()}`}>{w.status}</span><div className="row-actions"><button aria-label={`Edit ${w.name}`} onClick={() => setEditingWorkspace({...w})}><Pencil size={16}/></button><button aria-label={`Delete ${w.name}`} onClick={() => { if (confirm(`Delete ${w.name}?`)) void run(() => onDeleteWorkspace(w)); }}><Trash2 size={16}/></button></div></div>)}</div>
     </> : <><div className="section-heading"><h2>Pricing plans</h2><button className="button primary" onClick={() => setEditingTariff(newTariff())}><Plus size={16}/>Add tariff</button></div>

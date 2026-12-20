@@ -10,13 +10,14 @@ type Props = {
   onSelect: (id: string) => void;
   onPlace: (id: string, position: { x: number; y: number }) => void;
   disabled?: boolean;
+  floor?: string;
 };
 
 /**
  * Schematic floor plan. Positions are normalized (0..1), so the plan scales with its container.
  * The backend stores no floor-plan image; this canvas is a neutral grid that can be swapped for a real plan.
  */
-export default function WorkspaceMap({ workspaces, selectedId, placingId, onSelect, onPlace, disabled }: Props) {
+export default function WorkspaceMap({ workspaces, selectedId, placingId, onSelect, onPlace, disabled, floor }: Props) {
   const planRef = useRef<HTMLDivElement>(null);
   const placed = useMemo(() => placedWorkspaces(workspaces), [workspaces]);
   const positions = useMemo(() => spreadOverlaps(placed), [placed]);
@@ -38,8 +39,8 @@ export default function WorkspaceMap({ workspaces, selectedId, placingId, onSele
         aria-label="Workspace map"
         onClick={e => { if ((e.target as HTMLElement).closest(".ws-marker")) return; place(e.clientX, e.clientY); }}
       >
-        <FloorPlanBackdrop />
-        {placed.length === 0 && !placing && <p className="ws-map-empty">No workspaces are placed on the map yet. Pick one from “Not on the map” and place it.</p>}
+        <FloorPlanBackdrop floor={floor} />
+        {placed.length === 0 && !placing && <p className="ws-map-empty">No workspaces are placed on this floor yet. Pick one from “Not on the map” and place it here.</p>}
         {placed.map(w => {
           const p = positions.get(w.id)!;
           return (

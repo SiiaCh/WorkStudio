@@ -10,6 +10,7 @@ import {
 } from "../../services/workspaces";
 import WorkspaceMap from "./WorkspaceMap";
 import StatusDialog from "./StatusDialog";
+import { FLOORS, assignFloor, floorOf, loadFloors, saveFloors, type FloorMap } from "../../services/floors";
 
 type Props = { workspaces: Workspace[]; onReload: () => Promise<void> };
 type Pending = { workspace: Workspace; affected: AffectedBooking[] } | null;
@@ -24,6 +25,9 @@ export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
     return()=>{window.clearInterval(timer);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);};
   },[]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [floor, setFloor] = useState(FLOORS[0].id);
+  const [floors, setFloors] = useState<FloorMap>(() => loadFloors());
+  function updateFloors(next: FloorMap) { setFloors(next); saveFloors(next); }
 
   const [occupancies,setOccupancies]=useState<Occupancy[]>([]);
   const [occupancyDate,setOccupancyDate]=useState(facilityNow().date);
@@ -59,6 +63,8 @@ export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
   const unplaced = useMemo(() => unplacedWorkspaces(workspaces), [workspaces]);
   const visible = useMemo(() => filterWorkspaces(workspaces, query, filter), [workspaces, query, filter]);
   const visibleIds = useMemo(() => new Set(visible.map(w => w.id)), [visible]);
+  const onFloor = (w: Workspace) => !w.mapPosition || floorOf(floors, w.id) === floor;
+  const placedPerFloor = (id: string) => workspaces.filter(w => w.mapPosition && floorOf(floors, w.id) === id).length;
 
   useEffect(() => { if (selected) setTarget(selected.status); }, [selected?.id, selected?.status]);
   useEffect(() => { if (selectedId && !selected) setSelectedId(null); }, [selectedId, selected]);
@@ -125,12 +131,14 @@ export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
     void guarded(async () => {
       const sig = JSON.stringify({ id, v: w.version, position });
       await savePosition(apiRequest, w, position, keyFor(sig)); keyRef.current = null;
-      await onReload(); setSelectedId(id); setInfo(`“${w.name}” placed on the map.`);
+      updateFloors(assignFloor(floors, id, floor));
+      await onReload(); setSelectedId(id); setInfo(`“${w.name}” placed on ${FLOORS.find(f => f.id === floor)?.label ?? "the map"}.`);
     });
   }
   function removeFromMap(w: Workspace) {
     void guarded(async () => {
       await savePosition(apiRequest, w, null, keyFor(JSON.stringify({ id: w.id, v: w.version, position: null }))); keyRef.current = null;
+      updateFloors(assignFloor(floors, w.id, null));
       await onReload(); setInfo(`“${w.name}” removed from the map.`);
     });
   }
@@ -155,9 +163,12 @@ export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
       {error && <p className="form-error" role="alert">{error}</p>}
       {info && <p className="notice" role="status">{info}</p>}
 
+      <div className="ws-floor-tabs" role="tablist" aria-label="Floors">
+        {FLOORS.map(f => <button key={f.id} type="button" role="tab" aria-selected={f.id === floor} className={f.id === floor ? "active" : ""} onClick={() => { setFloor(f.id); setPlacingId(null); if (selected?.mapPosition && floorOf(floors, selected.id) !== f.id) setSelectedId(null); }}>{f.label}<span>{placedPerFloor(f.id)}</span></button>)}
+      </div>
       <div className="ws-layout">
         <WorkspaceMap
-          workspaces={workspaces.filter(w => visibleIds.has(w.id) || w.id === selectedId)}
+          workspaces={workspaces.filter(w => (visibleIds.has(w.id) || w.id === selectedId) && onFloor(w))} floor={floor}
           selectedId={selectedId} placingId={placingId} disabled={busy}
           onSelect={setSelectedId} onPlace={place}
         />
@@ -165,7 +176,7 @@ export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
           {selected ? (
             <div className="panel ws-details">
               <h3>{selected.name}</h3>
-              <p className="muted">{selected.type} · {selected.zone}</p>
+              <p className="muted">{selected.type} · {selected.zone}{selected.mapPosition && ` · ${FLOORS.find(f => f.id === floorOf(floors, selected.id))?.label}`}</p>
               <div className="ws-current-status"><span className="muted">Current status</span><span className={"status status-"+selected.status.toLowerCase()}>{statusLabel(selected.status)}</span>{occupancies.some(o=>occupancyState(o,now)==="scheduled")&&<span className="ws-scheduled-badge">Scheduled occupancy</span>}</div>
               {target==="Occupied"&&<div className="ws-occupancy-form" aria-label="Temporary occupancy interval"><label>Date (DD/MM/YYYY)<span className="ws-date-field"><input type="text" inputMode="numeric" placeholder="DD/MM/YYYY" maxLength={10} value={dateText} onChange={e=>setDateText(e.target.value)} aria-label="Occupancy date, day/month/year"/><span className="ws-date-calendar"><CalendarDays size={18}/><input type="date" lang="uk-UA" aria-label="Open occupancy calendar" min={facilityNow().date} value={occupancyDate} onChange={e=>{setOccupancyDate(e.target.value);setDateText(e.target.value.split("-").reverse().join("/"));}}/></span></span></label><label>Start time<select value={occupancyStart} onChange={e=>setOccupancyStart(e.target.value)}>{halfHours.slice(0,-1).map(t=><option key={t}>{t}</option>)}</select></label><label>End time<select value={occupancyEnd} onChange={e=>setOccupancyEnd(e.target.value)}>{halfHours.slice(1).map(t=><option key={t}>{t}</option>)}</select></label></div>}
               <section className="ws-occupancy-list" aria-label="Saved occupancy"><div className="ws-section-title"><h4>Occupancy schedule</h4><small>Europe/Kyiv</small></div>
@@ -184,7 +195,7 @@ export default function WorkspaceMapManager({ workspaces, onReload }: Props) {
                 <button type="button" className="button primary" disabled={busy || target === selected.status && target!=="Occupied"} onClick={applyStatus}>{busy ? "Saving…" : "Apply status"}</button>
               </div>
               <div className="form-actions">
-                <button type="button" className="button outline" disabled={busy} onClick={() => setPlacingId(selected.id)}><Move size={16} />{selected.mapPosition ? "Move on map" : "Place on map"}</button>
+                <button type="button" className="button outline" disabled={busy} onClick={() => setPlacingId(selected.id)}><Move size={16} />{selected.mapPosition ? "Move on map" : "Place on map"}{!selected.mapPosition || floorOf(floors, selected.id) === floor ? "" : ` (to ${FLOORS.find(f => f.id === floor)?.label})`}</button>
                 {selected.mapPosition && <button type="button" className="button outline" disabled={busy} onClick={() => removeFromMap(selected)}><MapPinOff size={16} />Remove from map</button>}
               </div>
               {placingId === selected.id && <button type="button" className="button outline" onClick={() => setPlacingId(null)}>Cancel placing</button>}
