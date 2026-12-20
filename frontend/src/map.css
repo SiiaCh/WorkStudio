@@ -113,4 +113,4 @@
 .ws-floor-tabs button.active{background:#fff;color:var(--text);box-shadow:0 1px 4px #1c30461a}
 .ws-floor-tabs button span{font-size:10px;background:#dfe5ec;border-radius:999px;padding:1px 7px}
 .ws-floor-tabs button.active span{background:var(--blue);color:#fff}
-.ws-room-stairs{left:0;top:0;width:16%;height:22%;border-left:0;border-top:0}
+.ws-room-stairs{right:0;top:0;width:16%;height:22%;border-right:0;border-top:0}
