@@ -22,12 +22,12 @@ function StatsPanel() {
     {loading && <p className="notice">Loading statistics…</p>}
     {stats && !loading && <>
       <div className="stat-grid">
-        {tile("Occupancy", `${stats.occupancyRate}%`, `peak ${stats.peakOccupancyRate}%`)}
+        {tile("Occupancy", `${stats.occupancyRate}%`)}
         {tile("Revenue", money(stats.revenue, stats.currency))}
         {tile("Bookings", String(stats.totalBookings), "confirmed + completed")}
         {tile("Active clients", String(stats.activeClients))}
-        {tile("Booked hours", (stats.bookedMinutes / 60).toFixed(1), `of ${(stats.capacityMinutes / 60).toFixed(0)} h capacity`)}
-        {tile("Peak hours", stats.peakHours.length ? stats.peakHours.map(h => `${String(h).padStart(2, "0")}:00`).join(", ") : "—")}
+        {tile("Booked hours", (stats.bookedMinutes / 60).toFixed(1))}
+        {tile("Peak hours", stats.peakHours.length ? stats.peakHours.map(h => h.hour).join(", ") : "—")}
       </div>
       <p className="muted stat-status">{(Object.keys(stats.bookingCountsByStatus) as (keyof typeof stats.bookingCountsByStatus)[]).map(k => `${BOOKING_STATUS_LABEL[k]}: ${stats.bookingCountsByStatus[k]}`).join(" · ")}</p>
       {stats.message && <p className="notice">{stats.message}</p>}
@@ -64,7 +64,14 @@ function ClientDetails({ id, notify, onChanged }: { id: string; notify: (m: stri
       <span>Email<b>{c.emailVerifiedAt ? "verified" : "not verified"}</b></span><span>Total paid<b>{money(data.totalSuccessfullyPaid, data.currency)}</b></span>
     </div>
     <h4>Recent bookings</h4>
-    {bookings.length ? <ul className="client-bookings">{bookings.map(b => <li key={b.id}>{b.date} {b.startTime}–{b.endTime} · {b.workspaceName} · {money(b.amount, b.currency)} · {BOOKING_STATUS_LABEL[b.status]}</li>)}</ul> : <p className="muted">No bookings yet.</p>}
+    {bookings.length ? <div className="client-history-scroll"><table className="client-history-table">
+      <thead><tr>{["Date", "Time", "Workspace", "Price", "Status"].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+      <tbody>{bookings.map(b => <tr key={b.id}>
+        <td>{fmtDate(b.date + "T12:00:00Z")}</td><td className="history-time">{b.startTime}{"\u2013"}{b.endTime}</td>
+        <td>{b.workspaceName}</td><td className="history-price">{money(b.amount, b.currency)}</td>
+        <td><span className={`status booking-${b.status.toLowerCase()}`}>{BOOKING_STATUS_LABEL[b.status]}</span></td>
+      </tr>)}</tbody>
+    </table></div> : <p className="muted">No bookings yet.</p>}
     <button className={`button ${c.accountStatus === "ACTIVE" ? "outline" : "primary"}`} disabled={busy} onClick={() => void toggle()}>{c.accountStatus === "ACTIVE" ? "Block client" : "Unblock client"}</button>
   </div>;
 }

@@ -19,7 +19,7 @@ export interface Statistics {
   fromDate: string; toDate: string; totalBookings: number;
   bookingCountsByStatus: Record<BookingStatus, number>;
   bookedMinutes: number; capacityMinutes: number; occupancyRate: number; peakOccupancyRate: number;
-  peakHours: number[]; revenue: string; currency: string; activeClients: number;
+  peakHours: { hour: string; count: number }[]; revenue: string; currency: string; activeClients: number;
   message?: string; historicalSchedule?: string;
 }
 export interface MeetingRoom { id: string; name: string }

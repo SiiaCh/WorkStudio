@@ -37,22 +37,18 @@ WorkStudio Backend is the REST API for a coworking workspace reservation and man
 - Timed workspace occupancy with automatic expiry and immediate cancellation.
 - Version checks, idempotent administrator mutations, append-only audit records, and client-owned notifications.
 
-**Payments for the university demonstration**
+**Payments**
 
 - Optional official LiqPay hosted test checkout with sandbox keys, signed callbacks and safe late-result reconciliation.
 - Local success/failure mock for offline tests, separately enabled only outside production.
 - Per-occurrence payment records, immutable results, idempotent retries and atomic confirmation.
 - Failed attempts keep the original hold; confirmed bookings retain the interval until completion/cancellation.
 
-Live payments are not supported. Sandbox LiqPay is opt-in and needs merchant test keys; the local mock stays disabled by default and forbidden in production.
-
 ## Prerequisites
 
 - Node.js **24.14.0 or newer within 24.x**, with npm.
 - An existing PostgreSQL database named **workstudio_db**, using the **public** schema.
 - A migration role with schema/table creation permissions and permission to enable the bundled **btree_gist** extension.
-
-The project uses the existing PostgreSQL installation. It does not provision PostgreSQL, database roles, or Docker.
 
 ## Installation and environment
 
@@ -166,31 +162,6 @@ Detailed contracts and examples:
 - [REST API reference](docs/API.md)
 - [REST Client request examples](docs/requests.http)
 
-## Render demonstration deployment
-
-The existing API origin is **https://workstudio-api.onrender.com** (base path /api), with Neon PostgreSQL. Keep existing Render build/start commands, Node.js 24, DATABASE_URL, JWT secret, HTTPS/CORS configuration and proxy settings. Package scripts are unchanged.
-
-Apply pending committed migrations with `npm run db:migrate` through the team?s migration process before starting an updated application. Existing booking/payment snapshots are preserved. Do not use db push or reset.
-
-| Render variable | Value |
-| --- | --- |
-| NODE_ENV | production |
-| HOST | 0.0.0.0; keep Render's supplied PORT |
-| PUBLIC_API_URL | https://workstudio-api.onrender.com |
-| TRUST_PROXY_HOPS | 1 for the existing HTTPS-terminating Render proxy |
-| EMAIL_TRANSPORT | preview is supported; SMTP is optional |
-| MOCK_PAYMENTS_ENABLED | false |
-| LIQPAY_TEST_ENABLED | false until ready; true explicitly enables test checkout |
-| LIQPAY_PUBLIC_KEY | Actual sandbox_ public key from the LiqPay business account |
-| LIQPAY_PRIVATE_KEY | Actual sandbox_ private key; Render secret only |
-| LIQPAY_RESULT_URL | Optional HTTPS frontend return page; omit until a real page exists |
-
-Keep CORS_ORIGINS set to the explicit frontend origin(s), separated by commas. Production allows HTTP only for the exact hostnames localhost and 127.0.0.1 (for example http://localhost:5173,http://127.0.0.1:5173); all other origins require HTTPS. Restart/redeploy after manually changing environment settings. The callback is https://workstudio-api.onrender.com/api/payments/liqpay/callback; no extra callback URL setting or SMTP credentials are required. Missing/invalid LiqPay credentials produce a clear 503 only on payment operations; startup and /api/health remain available. Live keys are rejected even with NODE_ENV=production.
-
-Preview email returns a confirmation link and sends no email; it does not verify inbox ownership. The demonstration may run this way in production mode without weakening JWT, session, RBAC, HTTPS or signature checks. Local mock payments remain forbidden in production.
-
-[Render Free services can sleep after inactivity](https://render.com/docs/free). Cold starts and sleeping workers can delay callbacks and cleanup. Deadlines remain absolute, are rechecked when processing resumes, and are never extended to cover a cold start. The free demonstration is not a payment-service uptime guarantee; provider callbacks and operator reconciliation require manual sandbox validation. No real money is supported.
-
 ## Administrator provisioning
 
 There is no public administrator registration. The operator provisions a new account using the CLI:
@@ -201,13 +172,3 @@ There is no public administrator registration. The operator provisions a new acc
 4. Log in through the normal authentication endpoint.
 
 The script refuses an existing email and never promotes or overwrites an existing client. Passwords must contain at least eight characters and fit bcrypt's 72-byte limit. Administrators are not automatically marked email-verified; they can use the resend-verification endpoint.
-
-## Development and security notes
-
-- Keep .env files, credentials, tokens, node_modules, compiled output and generated Prisma files out of Git. Commit .env.example, package-lock.json, the schema and migrations.
-- Use loopback HTTP only for local development. Production requires HTTPS for the API and non-loopback CORS origins, and direct TLS or an accurately configured trusted reverse proxy.
-- Store bearer tokens securely and call logout to invalidate a session. Do not log passwords, raw tokens or confirmation links.
-- Expired unpaid holds become CANCELLED with PAYMENT_TIMEOUT; editing or retrying does not extend their original deadline. Clients cannot edit or cancel bookings.
-- Notifications are durable API records, not email or native push delivery. Logical deletion retains booking and audit history.
-- LiqPay checkout/callback and TC-08 session/frontend contracts are documented in docs/API.md. Automated signed fixtures are not proof of a merchant sandbox transaction.
-- Native Node automated tests and manual request examples cover the API. No additional testing framework is required.

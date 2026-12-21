@@ -48,10 +48,10 @@ export default function AdminMeetingRooms({ notify }: { notify: (m: string) => v
       <label>Room name<input required maxLength={100} value={newRoom} onChange={e => setNewRoom(e.target.value)} autoFocus /></label>
       <div className="form-actions"><button className="button primary" type="submit" disabled={busy || !newRoom.trim()}>Create room</button><button className="button outline" type="button" onClick={() => setNewRoom(null)}>Cancel</button></div></form>}
     {!rooms.length ? <div className="empty-state"><h3>No meeting rooms yet</h3><p className="muted">Add the first room to start scheduling.</p></div> : <>
-      <div className="toolbar">
+      <div className="toolbar meeting-toolbar">
         <label className="filter-box"><select aria-label="Meeting room" value={roomId} onChange={e => setRoomId(e.target.value)}>{rooms.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
         <button className="button outline" onClick={() => setFrom(addDays(from, -7))}>← Week</button>
-        <label className="filter-box"><input type="date" aria-label="Week starting" value={from} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
+        <label className="meeting-date"><input type="date" aria-label="Week starting" value={from} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
         <button className="button outline" onClick={() => setFrom(addDays(from, 7))}>Week →</button>
       </div>
       {form && <form className="edit-form" onSubmit={submitBooking}><h3>{form.id ? "Edit meeting" : "New meeting"}</h3>
@@ -64,11 +64,11 @@ export default function AdminMeetingRooms({ notify }: { notify: (m: string) => v
         <label>Topic<input required maxLength={200} value={form.topic} onChange={e => set({ topic: e.target.value })} /></label>
         <div className="form-actions"><button className="button primary" type="submit" disabled={busy}>{form.id ? "Save changes" : "Book meeting"}</button><button className="button outline" type="button" onClick={() => setForm(null)}>Cancel</button></div></form>}
       {loading && <p className="notice">Loading schedule…</p>}
-      {schedule && <div className="schedule">{schedule.days.map(d => <div className="schedule-day" key={d.date}>
-        <h4>{new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d.date + "T00:00:00Z"))}{d.date === today && " · today"}</h4>
+      {schedule && <div className="schedule">{schedule.days.map(d => <div className={`schedule-day${d.date === today ? " is-today" : ""}`} key={d.date} aria-current={d.date === today ? "date" : undefined}>
+        <div className="schedule-day-heading"><h4>{new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d.date + "T00:00:00Z"))}</h4>{d.date === today && <span className="schedule-today">Today</span>}</div>
         {!d.openingInterval ? <p className="muted">Closed</p> : <>
-          {d.bookings.map(b => <div className="schedule-item" key={b.id}><div><strong>{range(b.startsAt, b.endsAt)}</strong> {b.topic}<p>{b.organizer}</p></div>{Date.parse(b.startsAt) > Date.now() && <button className="row-actions-btn" aria-label="Edit meeting" onClick={() => openEdit(b)}><Pencil size={14} /></button>}</div>)}
-          <p className="muted free">{d.availableRanges.length ? "Free: " + d.availableRanges.map(r => range(r.startsAt, r.endsAt)).join(", ") : "Fully booked"}</p></>}
+          {d.bookings.map(b => <div className="schedule-item" key={b.id}><div><strong>{range(b.startsAt, b.endsAt)}</strong><span className="meeting-topic">{b.topic}</span><p>{b.organizer}</p></div>{Date.parse(b.startsAt) > Date.now() && <button className="row-actions-btn" aria-label="Edit meeting" onClick={() => openEdit(b)}><Pencil size={14} /></button>}</div>)}
+          <div className="meeting-free"><span className="meeting-free-label">{d.availableRanges.length ? "Available" : "Fully booked"}</span>{d.availableRanges.map(r => <span className="meeting-free-range" key={r.startsAt}>{range(r.startsAt, r.endsAt)}</span>)}</div></>}
       </div>)}</div>}
     </>}
   </>;
