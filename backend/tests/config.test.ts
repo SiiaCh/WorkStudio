@@ -132,3 +132,48 @@ test("explicit meeting offsets disambiguate repeated Kyiv local times without ch
     /missing or ambiguous/,
   );
 });
+import { placementIssue } from "../src/services/placement-geometry.js";
+
+test("placement uses 1.5% wall clearance at every edge and respects restricted corners on both floors", () => {
+  const clearance = 0.015,
+    halfWidth = 0.16 / 2,
+    halfHeight = 0.16 / 2;
+  const left = clearance + halfWidth,
+    right = 1 - clearance - halfWidth,
+    top = clearance + halfHeight,
+    bottom = 1 - clearance - halfHeight;
+  for (const floor of ["1", "2"]) {
+    for (const [x, y] of [
+      [left, 0.4],
+      [right, 0.4],
+      [0.5, top],
+      [0.5, bottom],
+    ] as const)
+      assert.equal(placementIssue({ x, y }, floor, []), null);
+    for (const [x, y] of [
+      [left - 0.000001, 0.4],
+      [right + 0.000001, 0.4],
+      [0.5, top - 0.000001],
+      [0.5, bottom + 0.000001],
+    ] as const)
+      assert.match(placementIssue({ x, y }, floor, []) ?? "", /boundary/);
+    assert.equal(placementIssue({ x: left, y: top }, floor, []), null);
+    assert.match(
+      placementIssue({ x: left, y: bottom }, floor, []) ?? "",
+      /room/,
+    );
+    if (floor === "1") {
+      assert.equal(placementIssue({ x: right, y: top }, floor, []), null);
+      assert.match(
+        placementIssue({ x: right, y: bottom }, floor, []) ?? "",
+        /room/,
+      );
+    } else {
+      assert.match(
+        placementIssue({ x: right, y: top }, floor, []) ?? "",
+        /room/,
+      );
+      assert.equal(placementIssue({ x: right, y: bottom }, floor, []), null);
+    }
+  }
+});

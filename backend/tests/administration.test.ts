@@ -552,3 +552,192 @@ test("statistics use qualified booking minutes, payment confirmation dates, dist
   assert.equal(empty.peakOccupancyRate, 0);
   assert.deepEqual(empty.peakHours, []);
 });
+
+test("map placement rejects restricted footprints, floor moves and concurrent overlap atomically", async () => {
+  const body = {
+    name: "Placed",
+    type: "Desk",
+    location: "Hall",
+    description: "Isolated placement",
+  };
+  await error(
+    "/admin/workspaces",
+    opts("POST", { ...body, mapPosition: { x: 0.73, y: 0.5 }, mapFloor: "1" }),
+    409,
+    "INVALID_MAP_PLACEMENT",
+  );
+  await error(
+    "/admin/workspaces",
+    opts("POST", { ...body, mapPosition: { x: 0.9, y: 0.2 }, mapFloor: "2" }),
+    409,
+    "INVALID_MAP_PLACEMENT",
+  );
+
+  const created = await Promise.all([
+    request(
+      "/admin/workspaces",
+      opts("POST", {
+        ...body,
+        name: "Map A",
+        mapPosition: { x: 0.3, y: 0.3 },
+        mapFloor: "1",
+      }),
+    ),
+    request(
+      "/admin/workspaces",
+      opts("POST", {
+        ...body,
+        name: "Map B",
+        mapPosition: { x: 0.35, y: 0.3 },
+        mapFloor: "1",
+      }),
+    ),
+  ]);
+
+  assert.deepEqual(created.map((r) => r.status).sort(), [201, 409]);
+  const w = created.find((r) => r.status === 201)!.body.data.workspace;
+  await error(
+    "/admin/workspaces/" + w.id,
+    opts("PATCH", {
+      version: w.version,
+      mapPosition: { x: 0.05, y: 0.3 },
+      mapFloor: "1",
+    }),
+    409,
+    "INVALID_MAP_PLACEMENT",
+  );
+
+  assert.deepEqual(
+    (await ok("/workspaces/" + w.id)).workspace.mapPosition,
+    w.mapPosition,
+  );
+
+  const other = (
+    await ok(
+      "/admin/workspaces",
+      opts("POST", {
+        ...body,
+        name: "Map floor 2",
+        mapPosition: w.mapPosition,
+        mapFloor: "2",
+      }),
+      201,
+    )
+  ).workspace;
+
+  await error(
+    "/admin/workspaces/" + other.id,
+    opts("PATCH", { version: other.version, mapFloor: "1" }),
+    409,
+    "INVALID_MAP_PLACEMENT",
+  );
+
+  await error(
+    "/admin/workspaces",
+    { token: client, method: "POST", body },
+    403,
+  );
+
+  await ok(
+    "/admin/workspaces/" + w.id,
+    opts("PATCH", { version: w.version, mapPosition: null }),
+  );
+});
+
+test("legacy floors stay unconfirmed until explicit PATCH and mapFloor validation remains strict", async () => {
+  const legacy = await prisma.workspace.create({
+    data: {
+      name: "Legacy unconfirmed desk",
+      type: "Desk",
+      location: "Hall",
+      description: "Isolated legacy fixture",
+      mapX: 0.52,
+      mapY: 0.4,
+    },
+  });
+
+  const body = {
+    name: "Floor-aware desk",
+    type: "Desk",
+    location: "Hall",
+    description: "Isolated placement",
+    mapPosition: { x: 0.52, y: 0.4 },
+  };
+
+  await error(
+    "/admin/workspaces",
+    opts("POST", { ...body, mapFloor: "1" }),
+    409,
+    "INVALID_MAP_PLACEMENT",
+  );
+
+  const floorTwo = (
+    await ok("/admin/workspaces", opts("POST", { ...body, mapFloor: "2" }), 201)
+  ).workspace;
+  assert.equal(
+    (await prisma.workspace.findUniqueOrThrow({ where: { id: legacy.id } }))
+      .mapFloor,
+    null,
+  );
+
+  const unchanged = (
+    await ok(
+      "/admin/workspaces/" + floorTwo.id,
+      opts("PATCH", {
+        version: floorTwo.version,
+        mapPosition: body.mapPosition,
+        mapFloor: "2",
+      }),
+    )
+  ).workspace;
+
+  assert.equal(unchanged.mapFloor, "2");
+  assert.deepEqual(unchanged.mapPosition, body.mapPosition);
+
+  await error(
+    "/admin/workspaces",
+    opts("POST", {
+      ...body,
+      name: "Partial overlap floor two",
+      mapPosition: { x: 0.6, y: 0.4 },
+      mapFloor: "2",
+    }),
+    409,
+    "INVALID_MAP_PLACEMENT",
+  );
+
+  await error(
+    "/admin/workspaces/" + floorTwo.id,
+    opts("PATCH", { version: unchanged.version, mapFloor: "3" }),
+    400,
+    "VALIDATION_ERROR",
+  );
+
+  await error(
+    "/admin/workspaces/" + floorTwo.id,
+    opts("PATCH", {
+      version: unchanged.version,
+      mapFloor: "2",
+      unexpected: true,
+    }),
+    400,
+    "VALIDATION_ERROR",
+  );
+
+  const stillUnconfirmed = (
+    await ok(
+      "/admin/workspaces/" + legacy.id,
+      opts("PATCH", { version: legacy.version, mapPosition: body.mapPosition }),
+    )
+  ).workspace;
+  
+  assert.equal(stillUnconfirmed.mapFloor, null);
+  const confirmed = (
+    await ok(
+      "/admin/workspaces/" + legacy.id,
+      opts("PATCH", { version: stillUnconfirmed.version, mapFloor: "1" }),
+    )
+  ).workspace;
+  assert.equal(confirmed.mapFloor, "1");
+  assert.deepEqual(confirmed.mapPosition, body.mapPosition);
+});

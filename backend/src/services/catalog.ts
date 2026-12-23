@@ -1,3 +1,4 @@
+import { lockMap, validatePlacement } from "./placement.js";
 import { occupancyInclude } from "./views.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db/prisma.js";
@@ -64,9 +65,15 @@ export function createWorkspace(
     key,
     { operation: "workspace.create", input },
     async (tx) => {
-      const { mapPosition, ...data } = input;
+      await lockMap(tx);
+      const { mapPosition, mapFloor, ...data } = input;
+      await validatePlacement(tx, mapPosition, mapFloor);
       const workspace = await tx.workspace.create({
-        data: { ...data, ...coordinates(mapPosition) },
+        data: {
+          ...data,
+          ...coordinates(mapPosition),
+          mapFloor: mapPosition ? (mapFloor ?? null) : null,
+        },
       });
       return {
         result: { workspace: workspaceView(workspace) },
@@ -89,6 +96,7 @@ export function updateWorkspace(
     key,
     { operation: "workspace.update", id, input },
     async (tx) => {
+      await lockMap(tx);
       await lockWorkspaces(tx, [id]);
       const before = await tx.workspace.findFirst({
         where: { id, deletedAt: null },
@@ -100,12 +108,24 @@ export function updateWorkspace(
           "The workspace does not exist.",
         );
       checkVersion(before.version, input.version);
-      const { version, mapPosition, ...data } = input;
+      const { version, mapPosition, mapFloor, ...data } = input;
+      const position =
+        mapPosition === undefined
+          ? before.mapX === null || before.mapY === null
+            ? null
+            : { x: before.mapX, y: before.mapY }
+          : mapPosition;
+      const floor = mapFloor ?? before.mapFloor ?? "1";
+      if (mapFloor !== undefined || mapPosition !== undefined)
+        await validatePlacement(tx, position, floor, id);
       const workspace = await tx.workspace.update({
         where: { id },
         data: {
           ...data,
           ...coordinates(mapPosition),
+          ...(mapFloor !== undefined || mapPosition !== undefined
+            ? { mapFloor: position ? (mapFloor ?? before.mapFloor) : null }
+            : {}),
           version: { increment: 1 },
         },
       });

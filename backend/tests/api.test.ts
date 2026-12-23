@@ -65,7 +65,7 @@ async function catalog() {
         type: "Desk",
         location: "Hall",
         description: "Integration fixture",
-        mapPosition: { x: 0.25, y: 0.5 },
+
       }),
       201,
     )
@@ -226,7 +226,7 @@ describe("HTTP integration", { concurrency: false }, () => {
   test("workspace and tariff CRUD validates roles, names, prices and versions", async () => {
     const { workspace, tariff } = await catalog();
     assert.equal(workspace.status, "FREE");
-    assert.deepEqual(workspace.mapPosition, { x: 0.25, y: 0.5 });
+    assert.equal(workspace.mapPosition, null);
     await error(
       "/admin/tariffs",
       {
@@ -1217,7 +1217,7 @@ describe("HTTP integration", { concurrency: false }, () => {
     const { workspace } = await catalog();
     const catalogData = await ok("/workspaces");
     const view = catalogData.workspaces.find((w: any) => w.id === workspace.id);
-    assert.deepEqual(view.mapPosition, { x: 0.25, y: 0.5 });
+    assert.equal(view.mapPosition, null);
     assert.equal(view.status, "FREE");
     for (const field of ["userId", "bookings", "passwordHash", "deletedAt"])
       assert.equal(field in view, false);
@@ -1277,7 +1277,7 @@ describe("HTTP integration", { concurrency: false }, () => {
     await fixture(workspace, tariff, {
       startsAt: localInstant(date, "14:00"),
       endsAt: localInstant(date, "15:00"),
-    }); // expired hold
+    });
     const slotsPath =
       "/workspaces/" + workspace.id + "/available-slots?date=" + date;
     const slots = await ok(slotsPath);

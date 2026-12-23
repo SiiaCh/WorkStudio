@@ -85,6 +85,7 @@ model Workspace {
   location    String          @db.VarChar(200)
   description String          @db.VarChar(2000)
   status      WorkspaceStatus @default(FREE)
+  mapFloor    String?
   mapX        Float?
   mapY        Float?
   version     Int             @default(1)

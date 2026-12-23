@@ -1,4 +1,3 @@
-/* Workspace map (admin). Uses the global CSS variables from index.css. */
 .ws-manager{display:grid;gap:16px}
 .ws-toolbar{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
 .ws-counts,.ws-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -114,3 +113,14 @@
 .ws-floor-tabs button span{font-size:10px;background:#dfe5ec;border-radius:999px;padding:1px 7px}
 .ws-floor-tabs button.active span{background:var(--blue);color:#fff}
 .ws-room-stairs{right:0;top:0;width:16%;height:22%;border-right:0;border-top:0}
+
+.ws-map .ws-marker,.ws-placement-preview { box-sizing:border-box; width:16%; height:16%; min-width:0; min-height:0; max-width:none; padding:2px; }
+.ws-placement-preview { position:absolute; transform:translate(-50%,-50%); pointer-events:none; z-index:4; border:2px dashed #26714e; border-radius:8px; background:#26714e33; }
+.ws-placement-preview.invalid { border-color:var(--red); background:#af262644; }
+
+.schedule { grid-template-columns:repeat(7,minmax(0,1fr)); grid-auto-rows:1fr; }
+@media(max-width:1199px){.schedule{grid-template-columns:repeat(3,minmax(0,1fr));}}
+@media(max-width:700px){.schedule{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:440px){.schedule{grid-template-columns:minmax(0,1fr);}}
+
+.ws-placement-floor{display:grid;gap:6px;margin-top:16px;font-size:12px;font-weight:600}.ws-placement-floor select{width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit}

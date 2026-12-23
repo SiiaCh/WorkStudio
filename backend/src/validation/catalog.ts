@@ -18,6 +18,7 @@ export const workspaceCreateSchema = z.strictObject({
   location: z.string().trim().min(1).max(200),
   description: z.string().trim().min(1).max(2000),
   mapPosition,
+  mapFloor: z.enum(["1", "2"]).nullable().optional(),
 });
 
 export const workspaceUpdateSchema = workspaceCreateSchema
@@ -85,7 +86,7 @@ export const statusSchema = z
       value.resolutions.length,
     "Resolve each booking only once.",
   );
-  
+
 export type WorkspaceCreate = z.infer<typeof workspaceCreateSchema>;
 export type WorkspaceUpdate = z.infer<typeof workspaceUpdateSchema>;
 export type StatusInput = z.infer<typeof statusSchema>;
