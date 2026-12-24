@@ -89,14 +89,15 @@ internal fun BookingsTab(
 }
 
 @Composable
-private fun ModeChip(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun ModeChip(label: String, selected: Boolean, modifier: Modifier, singleLine: Boolean = false, onClick: () -> Unit) {
     Surface(
         onClick = onClick, shape = RoundedCornerShapeTariff, modifier = modifier.height(38.dp),
         color = if (selected) WorkColors.Blue else Color.White,
         border = androidx.compose.foundation.BorderStroke(1.dp, WorkColors.Blue)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(label, color = if (selected) Color.White else WorkColors.Blue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(label, color = if (selected) Color.White else WorkColors.Blue, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                maxLines = if (singleLine) 1 else Int.MAX_VALUE, softWrap = !singleLine)
         }
     }
 }
@@ -519,7 +520,8 @@ private fun HistoryFilters(
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             HistoryView.entries.forEach { option ->
-                ModeChip(option.label, option == view, Modifier.weight(1f)) { onView(option) }
+                val widthWeight = if (option == HistoryView.UPCOMING) 2f else 1f
+                ModeChip(option.label, option == view, Modifier.weight(widthWeight), singleLine = true) { onView(option) }
             }
         }
         FilterRow(listOf(HistoryStatus.ALL) + view.statuses, status, { it.label }, onStatus)
