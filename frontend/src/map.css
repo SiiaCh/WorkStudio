@@ -124,3 +124,6 @@
 @media(max-width:440px){.schedule{grid-template-columns:minmax(0,1fr);}}
 
 .ws-placement-floor{display:grid;gap:6px;margin-top:16px;font-size:12px;font-weight:600}.ws-placement-floor select{width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit}
+
+.ws-map .ws-marker{touch-action:none;user-select:none;cursor:grab}
+.ws-map .ws-marker.dragging{cursor:grabbing;z-index:3;opacity:.85}
