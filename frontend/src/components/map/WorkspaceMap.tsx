@@ -1,5 +1,5 @@
 import { placementIssue } from "../../services/placement";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Workspace } from "../../types";
 import {
   placedWorkspaces,
@@ -64,6 +64,50 @@ export default function WorkspaceMap({
     if (pos) onPlace(placingId, pos);
   }
 
+  // A dragged marker may hover anywhere; onPlace rejects a forbidden spot and nothing is saved.
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
+  const grab = useRef<{ id: string; fromX: number; fromY: number; dx: number; dy: number; moved: boolean } | null>(null);
+  const skipClick = useRef(false);
+  // The dropped marker stays where it was released until saving finishes.
+  useEffect(() => { if (!disabled) { setDrag(null); } }, [disabled]);
+
+  function spot(clientX: number, clientY: number) {
+    const g = grab.current!;
+    return pointToPosition(clientX + g.dx, clientY + g.dy, placementRect(planRef.current!));
+  }
+  function dragStart(e: React.PointerEvent<HTMLButtonElement>, id: string) {
+    skipClick.current = false;
+    if (disabled || placingId || e.button !== 0) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    grab.current = { id, fromX: e.clientX, fromY: e.clientY, dx: r.left + r.width / 2 - e.clientX, dy: r.top + r.height / 2 - e.clientY, moved: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function dragMove(e: React.PointerEvent) {
+    const g = grab.current;
+    if (!g || (!g.moved && Math.hypot(e.clientX - g.fromX, e.clientY - g.fromY) < 5)) return;
+    if (!g.moved) { g.moved = true; onSelect(g.id); }
+    const pos = spot(e.clientX, e.clientY);
+    if (!pos) return;
+    setDrag({ id: g.id, ...pos });
+    setPreview({ ...pos, issue: placementIssue(pos, floor ?? "1", collisionWorkspaces, g.id) });
+  }
+  function dragEnd(e: React.PointerEvent) {
+    const g = grab.current;
+    if (!g?.moved) { grab.current = null; return; }
+    const pos = spot(e.clientX, e.clientY);
+    grab.current = null;
+    skipClick.current = true;
+    setPreview(null);
+    if (!pos || placementIssue(pos, floor ?? "1", collisionWorkspaces, g.id)) setDrag(null);
+    else setDrag({ id: g.id, ...pos });
+    if (pos) onPlace(g.id, pos);
+  }
+  function dragCancel() {
+    grab.current = null;
+    setDrag(null);
+    setPreview(null);
+  }
+
   return (
     <div className="ws-map-wrap">
       {placing && (
@@ -101,7 +145,7 @@ export default function WorkspaceMap({
         }}
       >
         <FloorPlanBackdrop floor={floor} />
-        {placingId && preview && (
+        {preview && (placingId || drag) && (
           <div
             className={
               "ws-placement-preview" + (preview.issue ? " invalid" : "")
@@ -117,18 +161,23 @@ export default function WorkspaceMap({
           </p>
         )}
         {placed.map((w) => {
-          const p = w.mapPosition!;
+          const p = drag?.id === w.id ? drag : w.mapPosition!;
           return (
             <button
               key={w.id}
               type="button"
-              className={`ws-marker ws-marker-${w.status.toLowerCase()} ${w.id === selectedId ? "selected" : ""}`}
+              className={`ws-marker ws-marker-${w.status.toLowerCase()} ${w.id === selectedId ? "selected" : ""} ${drag?.id === w.id ? "dragging" : ""}`}
               style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}
               aria-pressed={w.id === selectedId}
               aria-label={`${w.name}, ${statusLabel(w.status)}`}
               title={`${w.name} — ${statusLabel(w.status)}`}
+              onPointerDown={(e) => dragStart(e, w.id)}
+              onPointerMove={dragMove}
+              onPointerUp={dragEnd}
+              onPointerCancel={dragCancel}
               onClick={(e) => {
                 e.stopPropagation();
+                if (skipClick.current) { skipClick.current = false; return; }
                 if (placingId) place(e.clientX, e.clientY);
                 else onSelect(w.id);
               }}
@@ -138,7 +187,7 @@ export default function WorkspaceMap({
           );
         })}
       </div>
-      {placingId && preview?.issue && (
+      {(placingId || drag) && preview?.issue && (
         <p className="form-error" role="status">
           {preview.issue}
         </p>
