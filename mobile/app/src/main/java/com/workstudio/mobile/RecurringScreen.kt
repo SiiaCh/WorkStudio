@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -196,9 +195,10 @@ internal fun RecurringBookingScreen(
                         color = if (conflicts == 0) WorkColors.DarkGreen else WorkColors.Brown
                     )
                 }
-                items(result.occurrences, key = { it.date }) { occurrence ->
-                    OccurrenceRow(occurrence, chosen[occurrence.date],
-                        onChoose = { id -> chosen = if (chosen[occurrence.date] == id) chosen - occurrence.date else chosen + (occurrence.date to id) })
+                item {
+                    RecurringPreviewCalendar(result, fromDate, toDate, start, end, chosen) { date, id ->
+                        chosen = if (chosen[date] == id) chosen - date else chosen + (date to id)
+                    }
                 }
                 item {
                     Text("Total: ₴${moneyLabel(result.totalAmount)} ${result.currency} for ${result.occurrences.size} bookings",
@@ -242,7 +242,7 @@ internal fun RecurringBookingScreen(
 }
 
 @Composable
-private fun OccurrenceRow(occurrence: RecurringOccurrence, chosenId: String?, onChoose: (String) -> Unit) {
+internal fun OccurrenceRow(occurrence: RecurringOccurrence, chosenId: String?, onChoose: (String) -> Unit) {
     val ok = occurrence.available
     Surface(color = Color.White, shape = CardShape,
         modifier = Modifier.fillMaxWidth().border(1.dp, if (ok) Color(0xFFBBBBBB) else WorkColors.Brown, CardShape)) {

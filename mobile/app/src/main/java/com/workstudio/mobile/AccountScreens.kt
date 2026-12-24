@@ -155,21 +155,13 @@ private fun BookingCalendar(
                         Text("Calendar view", fontSize = 12.sp, color = WorkColors.Muted, modifier = Modifier.weight(1f).padding(start = 6.dp))
                         CalendarViewDropdown(view) { viewName = it.name }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            onClick = { selected = shiftPeriod(view, anchor, -1).let { if (it.isBefore(today)) today else it }.toString() },
-                            enabled = prevEnabled
-                        ) { Text("‹", fontSize = 20.sp) }
-                        Text(periodTitle(view, anchor), Modifier.weight(1f), textAlign = TextAlign.Center,
-                            fontWeight = FontWeight.ExtraBold, color = WorkColors.Ink)
-                        TextButton(onClick = { selected = shiftPeriod(view, anchor, 1).toString() }) { Text("›", fontSize = 20.sp) }
-                    }
+                    CalendarPeriodHeader(
+                        title = periodTitle(view, anchor), previousEnabled = prevEnabled,
+                        onPrevious = { selected = shiftPeriod(view, anchor, -1).let { if (it.isBefore(today)) today else it }.toString() },
+                        onNext = { selected = shiftPeriod(view, anchor, 1).toString() }
+                    )
                     if (view != CalendarView.DAY) {
-                        Row {
-                            listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach {
-                                Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 11.sp, color = WorkColors.Muted)
-                            }
-                        }
+                        CalendarWeekdayLabels()
                         val gridStart = from.minusDays(from.dayOfWeek.value - 1L)
                         val rows = if (view == CalendarView.MONTH) ((from.dayOfWeek.value - 1) + from.lengthOfMonth() + 6) / 7 else 1
                         for (row in 0 until rows) {
@@ -263,16 +255,17 @@ private fun CalendarViewDropdown(view: CalendarView, onSelect: (CalendarView) ->
 }
 
 @Composable
-private fun CalendarDay(
+internal fun CalendarDay(
     day: Int, isToday: Boolean, isSelected: Boolean, isPast: Boolean, statuses: List<String>,
-    modifier: Modifier, onClick: () -> Unit, recurring: Boolean = false
+    modifier: Modifier, onClick: () -> Unit, recurring: Boolean = false,
+    indicatorColors: List<Color>? = null, enabled: Boolean = true
 ) {
     val shape = RoundedCornerShapeTariff
     Box(
         modifier.aspectRatio(1f).padding(2.dp)
             .background(if (isSelected) WorkColors.Blue else Color.Transparent, shape)
             .border(if (isToday && !isSelected) 1.dp else 0.dp, if (isToday && !isSelected) WorkColors.Blue else Color.Transparent, shape)
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -283,17 +276,17 @@ private fun CalendarDay(
                 color = when { isSelected -> Color.White; isPast -> Color(0xFFAAAAAA); else -> WorkColors.Ink },
                 fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal)
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.height(6.dp)) {
-                statuses.forEach { status ->
-                    val dot = if (status == "CONFIRMED") WorkColors.DarkGreen else WorkColors.Brown
-                    Box(Modifier.size(5.dp).background(if (isSelected) Color.White else dot, CircleShape))
+                val dots = indicatorColors ?: statuses.map { status ->
+                    if (isSelected) Color.White else if (status == "CONFIRMED") WorkColors.DarkGreen else WorkColors.Brown
                 }
+                dots.forEach { color -> Box(Modifier.size(5.dp).background(color, CircleShape)) }
             }
         }
     }
 }
 
 @Composable
-private fun LegendDot(color: Color, label: String) {
+internal fun LegendDot(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).background(color, CircleShape))
         Text(" $label", fontSize = 11.sp, color = WorkColors.Muted)
